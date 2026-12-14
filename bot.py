@@ -24,12 +24,18 @@ def normalize(s):
 def classify(title, body):
     scores = {}
     for category, pattern in RULES.items():
-        scores[category] = 3 * len(re.findall(pattern, normalize(title), re.I)) + len(re.findall(pattern, normalize(body), re.I))
+        title_text = normalize(title)
+        body_text = normalize(body)
+        if category == "پرسش و پاسخ":
+            pattern = pattern.replace("|[؟?]", "")
+        scores[category] = 5 * min(2, len(re.findall(pattern, title_text, re.I))) + min(2, len(re.findall(pattern, body_text, re.I)))
+        if category == "پرسش و پاسخ" and re.search(r"[؟?]", title_text):
+            scores[category] += 2
     ranked = sorted(scores, key=scores.get, reverse=True)
     top = ranked[0]
     if scores[top] == 0:
         return "گوناگون", True
-    return top, scores[top] < 3 or scores[top] == scores[ranked[1]]
+    return top, scores[top] < 4 or scores[top] == scores[ranked[1]]
 
 def sections(text):
     code = mwparserfromhell.parse(text)
