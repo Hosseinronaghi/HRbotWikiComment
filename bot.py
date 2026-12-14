@@ -6,12 +6,13 @@ import re
 from pathlib import Path
 import requests
 import mwparserfromhell
-from detection import evidence
+from detection import AWARDS, evidence
+from review import classify_rows
 
 API = "https://fa.wikipedia.org/w/api.php"
 SOURCE = "بحث کاربر:Hosseinronaghi"
 SESSION = requests.Session()
-SESSION.headers["User-Agent"] = "HRbotWikiComment/0.6.0 (https://fa.wikipedia.org/wiki/User:HRBot)"
+SESSION.headers["User-Agent"] = "HRbotWikiComment/0.7.0 (https://fa.wikipedia.org/wiki/User:HRBot)"
 
 def normalize(s):
     return re.sub(r"\s+", " ", s.replace("ي","ی").replace("ك","ک").replace("\u200c"," ")).strip()
@@ -56,9 +57,7 @@ def analyze_page(page):
     revision, text = read_page(page)
     rows = []
     for title, body in sections(text):
-        category, review, signals = evidence(title, body)
-        rows.append(dict(title=title, category=category, review=review, source=page,
-                         revision=revision, wikitext=body, evidence=signals))
+        rows.append(dict(title=title, source=page, revision=revision, wikitext=body))
     return revision, rows
 
 
@@ -73,15 +72,14 @@ def collect(task, include_legacy=True):
         revisions = {p["title"]: p["lastrevid"] for p in info if "lastrevid" in p}
         for page in batch:
             for row in snapshot(page, revisions.get(page), analyze_page):
-                if task == 4 and row["category"] != "نشان‌ها و تقدیرها":
-                    continue
                 key = fingerprint(row["wikitext"])
                 origin = dict(source=page, revision=row["revision"])
                 if key in seen:
                     seen[key]["origins"].append(origin)
                 else:
                     seen[key] = dict(row, origins=[origin], fingerprint=key)
-    return list(seen.values())
+    rows = classify_rows(list(seen.values()), query)
+    return [r for r in rows if task != 4 or r["category"] == AWARDS]
 
 def main():
     parser = argparse.ArgumentParser(description="Read-only preview")

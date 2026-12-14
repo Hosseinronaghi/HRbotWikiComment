@@ -24,7 +24,7 @@ class Detection(unittest.TestCase):
             self.assertEqual(evidence("سلام", body)[0], "گوناگون")
 
     def test_heading_counted_once(self):
-        self.assertEqual(evidence("ربات", "== ربات ==\nسلام")[2]["مشکلات فنی"], 6)
+        self.assertEqual(evidence("ربات", "== ربات ==\nسلام")[2]["scores"]["مشکلات فنی"], 15)
 
     def test_award_confidence(self):
         self.assertEqual(evidence("این نشان برای شما!", "")[:2], (AWARDS, True))

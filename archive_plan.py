@@ -1,4 +1,4 @@
-"""Safe archive planning, version 0.6.0. No wiki writes."""
+"""Safe archive planning, version 0.7.0. No wiki writes."""
 from datetime import datetime, timezone
 import argparse
 from collections import Counter
@@ -6,6 +6,7 @@ import re
 import json
 from pathlib import Path
 from bot import collect, SOURCE
+from review import review_sheet
 
 from detection import dates, AWARDS, discussion
 KEEP = re.compile(r"عدم بایگانی|بایگانی نشود|بایگانی نکن|do not archive|noarchive|nobots|bots\s*\|", re.I)
@@ -60,6 +61,7 @@ def run():
     all_rows = collect(5)
     awards = [r for r in all_rows if r["category"] == AWARDS]
     rows = plan([r for r in all_rows if not args.current_only or r["source"] == SOURCE])
+    review_sheet(rows, out)
     for name, items in [("awards", awards), ("awards-review", [r for r in awards if r["review"]]),
                         ("topics-review", [r for r in rows if r["review"] and r["category"] != AWARDS])]:
         (out/(name+".json")).write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")

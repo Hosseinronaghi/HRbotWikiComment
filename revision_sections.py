@@ -65,6 +65,7 @@ def inspect_pair(old, new):
             lines = [line for path, line in zip(paths, text.splitlines()) if path == target]
             if lines:
                 result["fingerprint"] = fingerprint("\n".join(lines))
+                result["excerpt"] = "\n".join(lines[1:])[:4000]
                 stamps = dates("\n".join(lines[1:]))
                 if stamps:
                     result["opening"] = stamps[0].isoformat()
@@ -72,7 +73,7 @@ def inspect_pair(old, new):
     return result
 
 
-def resolve(edits, path, budget=200, progress=None):
+def resolve(edits, path, budget=200, progress=None, enrich=False):
     path.parent.mkdir(parents=True,exist_ok=True)
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("CREATE TABLE IF NOT EXISTS sections_v3 (rev INTEGER PRIMARY KEY, candidates TEXT NOT NULL)")
@@ -80,30 +81,45 @@ def resolve(edits, path, budget=200, progress=None):
         for edit in edits:
             item = dict(edit)
             rev = edit["revid"]
-            if re.match(r"\s*/\*\s*[^*\s].*?\*/", edit.get("comment") or ""):
+            hint = re.match(r"\s*/\*\s*([^*\s].*?)\s*\*/", edit.get("comment") or "")
+            cached = db.execute("SELECT candidates FROM sections_v3 WHERE rev=?", (rev,)).fetchone()
+            details = json.loads(cached[0]) if cached else None
+            if hint and not enrich and not details:
                 yield item
                 continue
-            cached = db.execute("SELECT candidates FROM sections_v3 WHERE rev=?", (rev,)).fetchone()
-            if cached:
-                details = json.loads(cached[0])
-            elif done >= budget:
-                yield dict(item, resolution="budget")
-                continue
-            else:
+            needs_fetch = details is None or (enrich and "analyzed" not in details)
+            if needs_fetch and done >= budget:
+                if hint:
+                    yield dict(item, resolution="summary", enrichment="budget")
+                    continue
+                if details is None:
+                    yield dict(item, resolution="budget")
+                    continue
+                item["enrichment"] = "budget"
+            elif needs_fetch:
                 done += 1
                 if progress and (done == 1 or done % 10 == 0 or done == budget):
                     progress(done, budget)
                 try:
                     old, new = revision_pair(rev, edit.get("parentid", 0))
                     details = inspect_pair(old, new)
+                    details["analyzed"] = True
                 except (KeyError, ValueError, RuntimeError, requests.RequestException):
-                    yield dict(item, resolution="unavailable")
-                    continue
+                    if hint:
+                        yield dict(item, resolution="summary", enrichment="unavailable")
+                        continue
+                    if details is None:
+                        yield dict(item, resolution="unavailable")
+                        continue
+                    item["enrichment"] = "unavailable"
                 finally:
                     time.sleep(0.25)
                 db.execute("INSERT OR REPLACE INTO sections_v3 VALUES (?,?)", (rev, json.dumps(details)))
                 db.commit()
             candidates = details["candidates"]
             title = candidates[0] if len(candidates) == 1 else ""
+            if hint and clean(hint[1]) != title:
+                yield dict(item, resolution="summary", candidates=candidates, mismatch=True)
+                continue
             yield dict(item, resolved_section=title, **details,
                        resolution="revision-pair" if title else "ambiguous")

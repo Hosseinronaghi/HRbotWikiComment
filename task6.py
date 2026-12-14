@@ -6,7 +6,11 @@ import re
 from collections import defaultdict, Counter
 from pathlib import Path
 from bot import query
-from detection import clean as normalize
+from review import classify_rows, review_sheet
+from storage import fingerprint
+from detection import clean as normalize, dates, discussion
+from contextlib import closing
+from storage import connect
 from revision_sections import resolve
 from storage import DATABASE, history, archive_map, archive_root
 
@@ -156,11 +160,16 @@ def build_index(edits):
                                first=edit["timestamp"], last=edit["timestamp"],
                                revisions=[], titles=[], details=[], review=not section or category == "گوناگون", resolution=edit.get("resolution", "summary" if section else "unknown"))
         row = groups[key]
+        if edit.get("mismatch"):
+            row["review"] = True
+        if edit.get("excerpt") and "_excerpt" not in row:
+            row["_excerpt"] = edit["excerpt"]
+            row["_fingerprint"] = edit.get("fingerprint")
         row["first"] = min(row["first"], edit["timestamp"])
         row["last"] = max(row["last"], edit["timestamp"])
         row["revisions"].append(rev)
         method = edit.get("resolution", "summary" if section else "unknown")
-        row["details"].append(dict(revid=rev, method=method, candidates=edit.get("candidates", []),
+        row["details"].append(dict(revid=rev, method=method, enrichment=edit.get("enrichment"), candidates=edit.get("candidates", []),
                                    archive=archive, archive_method=edit.get("archive_method"),
                                    archive_candidates=edit.get("archive_candidates", []),
                                    opening=edit.get("opening")))
@@ -173,6 +182,49 @@ def build_index(edits):
         if title not in row["titles"]:
             row["titles"].append(title)
     return sorted(groups.values(), key=lambda row: row["last"], reverse=True)
+
+def local_sections(path):
+    # A title alone does not establish that an archived thread is the same one.
+    candidates = defaultdict(list)
+    with closing(connect(path)) as db:
+        for page, data in db.execute("SELECT title,data FROM pages"):
+            for record in json.loads(data):
+                key = archive_root(page), normalize(record["title"])
+                body = record["wikitext"]
+                stamps = {d.strftime("%Y-%m-%dT%H:%M") for d in dates(discussion(body).strip_code())}
+                candidates[key].append((page, body, stamps))
+    return candidates
+
+
+def topic_index(rows, query_fn=query, path=DATABASE):
+    inputs = []
+    local = local_sections(path)
+    for row in rows:
+        section = row["section"]
+        body = row.pop("_excerpt", "")
+        key = row.pop("_fingerprint", None) or fingerprint(
+            json.dumps([row["title"], section, min(row["revisions"])], ensure_ascii=False))
+        row["topic_source"] = "revision" if body else "heading" if section else "unknown"
+        if section and not body:
+            matches = [(p, text) for p, text, stamps in local.get((archive_root(row["title"]), normalize(section)), [])
+                       if row["first"][:16] in stamps or row["last"][:16] in stamps]
+            if len(matches) == 1:
+                page, body = matches[0]
+                row["topic_source"] = "title-and-minute"
+                row["possible_source"] = page
+                # A tentative match must not change the original thread's label.
+        inputs.append(dict(title=section, wikitext=body, fingerprint=key))
+    classify_rows(inputs, query_fn, path)
+    for row, item in zip(rows, inputs):
+        row.update(topic=item["category"], subtopic=item["subtopic"], topic_review=item["review"],
+                   topic_evidence=item["evidence"], fingerprint=item["fingerprint"])
+        if row["topic_source"] != "revision" and not item["evidence"].get("manual"):
+            row["topic_review"] = item["review"] = True
+            item["evidence"]["reasons"].append("تطبیق احتمالی عنوان و زمان" if row["topic_source"] == "title-and-minute"
+                                               else "پیام آغازین در دسترس نیست")
+        row["index_review"] = row["review"]
+    return inputs
+
 
 def safe_label(value):
     # Prevent raw edit-summary markup from being interpreted as wikitext.
@@ -199,7 +251,8 @@ def export(rows, out, page_limit=100):
                 label = safe_label(row["title"] + (" — "+row["section"] if row["section"] else " — بخش نامشخص"))
                 rev = row["revisions"][0]
                 diffs = "، ".join(f"[[Special:Diff/{r}|{r}]]" for r in row["revisions"])
-                lines.append(f"* [[Special:PermanentLink/{rev}|{label}]] — {row['first'][:10]} تا {row['last'][:10]} — {len(row['revisions'])} ویرایش — {diffs}")
+                topic = safe_label(row.get("topic", "گوناگون"))
+                lines.append(f"* [[Special:PermanentLink/{rev}|{label}]] — {topic} — {row['first'][:10]} تا {row['last'][:10]} — {len(row['revisions'])} ویرایش — {diffs}")
             generated.add(f"{category}-{page}.wiki")
             (out/f"{category}-{page}.wiki").write_text("\n".join(lines)+"\n",encoding="utf-8")
     manifest = out/"generated.json"
@@ -215,6 +268,7 @@ def main():
     parser.add_argument("--limit",type=int,default=200,help="Maximum edits; 0 means all public matching contributions")
     parser.add_argument("--resolve-budget",type=int,default=200,help="Maximum new revision pairs; cached results reused")
     parser.add_argument("--refresh", action="store_true", help="Rebuild public history with --limit 0")
+    parser.add_argument("--enrich", action="store_true", help="Also fetch opening messages for summary-only and older cached edits")
     args = parser.parse_args()
     if args.refresh and args.limit:
         parser.error("--refresh requires --limit 0")
@@ -228,19 +282,27 @@ def main():
     def report_progress(number, budget):
         print(f"در حال مقایسهٔ جفت نسخهٔ {number} از سقف {budget} مقایسهٔ جدید", flush=True)
 
-    resolved = resolve(screen(edits, excluded), DATABASE, args.resolve_budget, progress=report_progress)
+    resolved = resolve(screen(edits, excluded), DATABASE, args.resolve_budget, progress=report_progress, enrich=args.enrich)
     rows = build_index(annotated(resolved, excluded, archive_map()))
     out = Path("output/task6")
+    topics = topic_index(rows)
     export(rows, out)
+    review_sheet(topics, out)
+    (out/"topics.json").write_text(json.dumps(topics, ensure_ascii=False, indent=2), encoding="utf-8")
     (out/"excluded.json").write_text(json.dumps(excluded, ensure_ascii=False, indent=2), encoding="utf-8")
     stats = dict(total=len(edits), excluded=len(excluded), groups=len(rows),
                  review=sum(r["review"] for r in rows), unknown=sum(not r["section"] for r in rows),
+                 topic_review=sum(r["topic_review"] for r in rows),
+                 enrichment=Counter(d["enrichment"] for r in rows for d in r["details"] if d.get("enrichment")),
+                 topic_sources=Counter(r["topic_source"] for r in rows),
+                 topics=Counter(r["topic"] for r in rows),
                  reasons=Counter(e["reason"] for e in excluded),
                  methods=Counter(d["method"] for r in rows for d in r["details"]),
                  archives=Counter(d["archive_method"] for r in rows for d in r["details"] if d["archive_method"]))
     (out/"report.json").write_text(json.dumps(stats, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"مقایسه‌های باقی‌مانده به دلیل سقف اجرا: {stats['methods']['budget']}")
     print(f"مقایسه‌های ناموفق در دریافت نسخه: {stats['methods']['unavailable']}")
+    print(f"دریافت پیام آغازین باقی‌مانده در حالت تکمیلی: {stats['enrichment']['budget']}")
     print(f"خارج از نمایه: {len(excluded)}")
     print(f"ویرایش‌ها: {sum(len(r['revisions']) for r in rows)}")
     print(f"گروه‌های پیشنهادی: {len(rows)}")
