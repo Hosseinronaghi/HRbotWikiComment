@@ -1,6 +1,6 @@
 """Read-only Persian Wikipedia discussion collector."""
 import argparse
-import hashlib
+from storage import snapshot, fingerprint
 import json
 import re
 from pathlib import Path
@@ -10,14 +10,8 @@ from detection import evidence
 
 API = "https://fa.wikipedia.org/w/api.php"
 SOURCE = "بحث کاربر:Hosseinronaghi"
-RULES = {
-    "نشان‌ها و تقدیرها": r"barnstar|این نشان|این ستاره|نشان افتخار|نشان از خودگذشتگی|تقدیم به شما|ستاره افتخار",
-    "مشکلات فنی": r"پودمان|اسکریپت|خطای|خطا|مشکل فنی|جاوااسکریپت|ابزار|ربات|الگو|باگ",
-    "موارد اجرایی": r"مدیریت|قطع دسترسی|حذف سریع|درخواست|نظرخواهی|سیاست|رهنمود|انتقال|واگردانی",
-    "پرسش و پاسخ": r"پرسش|سؤال|سوال|چگونه|چطور|راهنمایی|[؟?]",
-}
 SESSION = requests.Session()
-SESSION.headers["User-Agent"] = "HRbotWikiComment/0.5 (https://fa.wikipedia.org/wiki/User:HRBot)"
+SESSION.headers["User-Agent"] = "HRbotWikiComment/0.6.0 (https://fa.wikipedia.org/wiki/User:HRBot)"
 
 def normalize(s):
     return re.sub(r"\s+", " ", s.replace("ي","ی").replace("ك","ک").replace("\u200c"," ")).strip()
@@ -58,27 +52,36 @@ def read_page(title):
     rev = page["revisions"][0]
     return rev["revid"], rev["slots"]["main"]["content"]
 
+def analyze_page(page):
+    revision, text = read_page(page)
+    rows = []
+    for title, body in sections(text):
+        category, review, signals = evidence(title, body)
+        rows.append(dict(title=title, category=category, review=review, source=page,
+                         revision=revision, wikitext=body, evidence=signals))
+    return revision, rows
+
+
 def collect(task, include_legacy=True):
     pages = [SOURCE]
     if task == 4 or include_legacy:
         pages.extend(sorted(set(archives())))
     seen = {}
-    rows = []
-    for page in pages:
-        revision, text = read_page(page)
-        for title, body in sections(text):
-            category, review, signals = evidence(title, body)
-            if task == 4 and category != "نشان‌ها و تقدیرها":
-                continue
-            key = hashlib.sha256(body.strip().encode()).hexdigest()
-            origin = dict(source=page, revision=revision)
-            if key in seen:
-                seen[key]["origins"].append(origin)
-                continue
-            row = dict(title=title, category=category, review=review, source=page, revision=revision, wikitext=body, origins=[origin], evidence=signals)
-            seen[key] = row
-            rows.append(row)
-    return rows
+    for offset in range(0, len(pages), 50):
+        batch = pages[offset:offset+50]
+        info = query(titles="|".join(batch), prop="info")["query"]["pages"]
+        revisions = {p["title"]: p["lastrevid"] for p in info if "lastrevid" in p}
+        for page in batch:
+            for row in snapshot(page, revisions.get(page), analyze_page):
+                if task == 4 and row["category"] != "نشان‌ها و تقدیرها":
+                    continue
+                key = fingerprint(row["wikitext"])
+                origin = dict(source=page, revision=row["revision"])
+                if key in seen:
+                    seen[key]["origins"].append(origin)
+                else:
+                    seen[key] = dict(row, origins=[origin], fingerprint=key)
+    return list(seen.values())
 
 def main():
     parser = argparse.ArgumentParser(description="Read-only preview")

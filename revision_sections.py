@@ -1,33 +1,43 @@
 """Resolve changed sections from public revision pairs, with resumable cache."""
+import requests
 import difflib
+import json
+from collections import Counter
+import mwparserfromhell
 import sqlite3
 import time
 import re
 from bot import query
-from detection import clean
+from detection import clean, dates
+from storage import fingerprint
 
-HEADING = re.compile(r"^(={2,6})\s*(.*?)\s*\1\s*$")
-def headings(lines):
-    current = ""
-    result = []
-    for line in lines:
-        match = HEADING.match(line)
-        if match:
-            current = clean(match.group(2))
-        result.append(current)
-    return result
+def section_map(text):
+    # Only actual top-level heading nodes can change the section path.
+    stack, paths, counts = [], [""], Counter()
+    for node in mwparserfromhell.parse(text).nodes:
+        if isinstance(node, mwparserfromhell.nodes.Heading):
+            while stack and stack[-1][0] >= node.level:
+                stack.pop()
+            stack.append((node.level, clean(node.title.strip_code())))
+            paths[-1] = " / ".join(name for _, name in stack)
+            counts[paths[-1]] += 1
+        paths.extend([paths[-1]] * str(node).count("\n"))
+    return paths, counts
+
 
 def changed_sections(old, new):
-    a,b = old.splitlines(),new.splitlines()
-    ah,bh = headings(a),headings(b)
+    a, b = old.splitlines(), new.splitlines()
+    ah, ac = section_map(old)
+    bh, bc = section_map(new)
     found = set()
-    for tag,i,j,k,l in difflib.SequenceMatcher(None,a,b,autojunk=False).get_opcodes():
-        if tag == "equal":
-            continue
-        found.update(bh[k:l])
-        if tag in ("delete","replace"):
+    for tag, i, j, k, l in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if tag != "equal":
+            found.update(bh[k:l])
             found.update(ah[i:j])
+    if any(max(ac[name], bc[name]) > 1 for name in found):
+        found.add("")  # A repeated heading cannot identify a unique thread.
     return sorted(found)
+
 
 def revision_pair(revid, parentid):
     ids = str(revid) + ("|"+str(parentid) if parentid else "")
@@ -40,28 +50,57 @@ def revision_pair(revid, parentid):
                 texts[rev["revid"]] = content
     return (texts[parentid] if parentid else "", texts[revid])
 
+def inspect_pair(old, new):
+    candidates = changed_sections(old, new)
+    result = dict(candidates=candidates)
+    if old.strip() and not new.strip():
+        result["excluded"] = "blanking"
+    elif old.split() == new.split():
+        result["excluded"] = "formatting"
+    if len(candidates) == 1 and candidates[0]:
+        target = candidates[0]
+        for text in (new, old):
+            paths, _ = section_map(text)
+            lines = [line for path, line in zip(paths, text.splitlines()) if path == target]
+            if lines:
+                result["fingerprint"] = fingerprint("\n".join(lines))
+                stamps = dates("\n".join(lines[1:]))
+                if stamps:
+                    result["opening"] = stamps[0].isoformat()
+                break
+    return result
+
+
 def resolve(edits, path, budget=200):
     path.parent.mkdir(parents=True,exist_ok=True)
     with sqlite3.connect(path) as db:
-        db.execute("CREATE TABLE IF NOT EXISTS sections (rev INTEGER PRIMARY KEY, title TEXT NOT NULL, state TEXT NOT NULL)")
+        db.execute("CREATE TABLE IF NOT EXISTS sections_v3 (rev INTEGER PRIMARY KEY, candidates TEXT NOT NULL)")
         done = 0
         for edit in edits:
             item = dict(edit)
             rev = edit["revid"]
-            cached = db.execute("SELECT title,state FROM sections WHERE rev=?",(rev,)).fetchone()
+            if re.match(r"\s*/\*\s*[^*\s].*?\*/", edit.get("comment") or ""):
+                yield item
+                continue
+            cached = db.execute("SELECT candidates FROM sections_v3 WHERE rev=?", (rev,)).fetchone()
             if cached:
-                item["resolved_section"],item["resolution"] = cached
-            elif done < budget and not edit.get("comment","").lstrip().startswith("/*"):
+                details = json.loads(cached[0])
+            elif done >= budget:
+                yield dict(item, resolution="budget")
+                continue
+            else:
                 done += 1
                 try:
-                    old,new = revision_pair(rev,edit.get("parentid",0))
-                    candidates = changed_sections(old,new)
-                    title = candidates[0] if len(candidates)==1 else ""
-                    state = "revision-pair" if title else "ambiguous"
-                    db.execute("INSERT OR REPLACE INTO sections VALUES (?,?,?)",(rev,title,state))
-                    db.commit()
-                    item["resolved_section"],item["resolution"] = title,state
-                except (KeyError,ValueError,RuntimeError) as exc:
-                    item["resolution"] = "unavailable"
-                time.sleep(0.25)
-            yield item
+                    old, new = revision_pair(rev, edit.get("parentid", 0))
+                    details = inspect_pair(old, new)
+                except (KeyError, ValueError, RuntimeError, requests.RequestException):
+                    yield dict(item, resolution="unavailable")
+                    continue
+                finally:
+                    time.sleep(0.25)
+                db.execute("INSERT OR REPLACE INTO sections_v3 VALUES (?,?)", (rev, json.dumps(details)))
+                db.commit()
+            candidates = details["candidates"]
+            title = candidates[0] if len(candidates) == 1 else ""
+            yield dict(item, resolved_section=title, **details,
+                       resolution="revision-pair" if title else "ambiguous")

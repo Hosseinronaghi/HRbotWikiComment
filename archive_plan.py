@@ -1,4 +1,4 @@
-"""Safe archive planning, version 0.5.0. No wiki writes."""
+"""Safe archive planning, version 0.6.0. No wiki writes."""
 from datetime import datetime, timezone
 import argparse
 from collections import Counter
@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 from bot import collect, SOURCE
 
-from detection import dates
+from detection import dates, AWARDS, discussion
 KEEP = re.compile(r"عدم بایگانی|بایگانی نشود|بایگانی نکن|do not archive|noarchive|nobots|bots\s*\|", re.I)
 
 
@@ -16,12 +16,15 @@ def plan(rows, now=None, page_limit=30, byte_limit=100000):
         raise ValueError("Invalid page limits")
     result = []
     sizes = {}
+    rows = list(rows)
+    stamps_by_id = {id(r): dates(discussion(r["wikitext"]).strip_code(keep_template_params=True)) for r in rows}
     def order(row):
-        stamps = dates(row["wikitext"])
+        stamps = stamps_by_id[id(row)]
         return (not bool(stamps), stamps[0] if stamps else datetime.max.replace(tzinfo=timezone.utc))
     for row in sorted(rows, key=order):
         item = dict(row)
-        stamps = dates(row["wikitext"])
+        stamps = stamps_by_id[id(row)]
+        item["first_activity"] = stamps[0].isoformat() if stamps else None
         item["last_activity"] = stamps[-1].isoformat() if stamps else None
         reasons = []
         if KEEP.search(row["wikitext"]):
@@ -54,10 +57,14 @@ def run():
     args = parser.parse_args()
     out = Path("output")
     out.mkdir(exist_ok=True)
-    awards = collect(4)
-    rows = plan(collect(5, include_legacy=not args.current_only), datetime.now(timezone.utc))
+    all_rows = collect(5)
+    awards = [r for r in all_rows if r["category"] == AWARDS]
+    rows = plan([r for r in all_rows if not args.current_only or r["source"] == SOURCE])
+    for name, items in [("awards", awards), ("awards-review", [r for r in awards if r["review"]]),
+                        ("topics-review", [r for r in rows if r["review"] and r["category"] != AWARDS])]:
+        (out/(name+".json")).write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
     (out/"archive-plan.json").write_text(json.dumps(rows,ensure_ascii=False,indent=2),encoding="utf-8")
-    (out/"awards-preview.wiki").write_text("\n\n".join(x["wikitext"]+"\n<small>[[Special:PermanentLink/"+str(x["revision"])+"|منبع]]</small>" for x in awards),encoding="utf-8")
+    (out/"awards-preview.wiki").write_text("\n\n".join(x["wikitext"]+"\n<small>[[Special:PermanentLink/"+str(x["revision"])+"|منبع]]</small>" for x in awards if not x["review"]),encoding="utf-8")
     grouped = {}
     for item in rows:
         if item["status"] == "candidate":
