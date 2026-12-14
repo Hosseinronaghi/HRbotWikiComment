@@ -1,4 +1,4 @@
-"""Safe archive planning, version 0.2.1. No wiki writes."""
+"""Safe archive planning, version 0.3.0. No wiki writes."""
 from datetime import datetime, timezone, timedelta
 from collections import Counter
 import re
@@ -22,28 +22,37 @@ def dates(text):
             continue
     return sorted(result)
 
-def plan(rows, now, days=30, minimum=5):
+def plan(rows, now=None, page_limit=30, byte_limit=100000):
+    if page_limit < 1 or byte_limit < 1:
+        raise ValueError("Invalid page limits")
     result = []
+    sizes = {}
     for row in rows:
         item = dict(row)
         stamps = dates(row["wikitext"])
         item["last_activity"] = stamps[-1].isoformat() if stamps else None
         reasons = []
-        if not stamps: reasons.append("تاریخ نامشخص")
-        elif stamps[-1] > now - timedelta(days=days): reasons.append("بحث تازه")
-        if len(set(stamps)) < 2: reasons.append("پاسخ تأیید نشده")
-        if KEEP.search(row["wikitext"]): reasons.append("احتمال منع بایگانی")
-        if row["review"]: reasons.append("موضوع نیازمند بازبینی")
+        if KEEP.search(row["wikitext"]):
+            reasons.append("احتمال منع بایگانی")
         category = row["category"]
-        if category == "نشان‌ها و تقدیرها": reasons.append("وظیفهٔ ۴ مستقل است")
-        item["destination"] = f"{SOURCE}/بایگانی/{category}/{stamps[0].year}" if stamps else None
+        if category == "نشان‌ها و تقدیرها":
+            reasons.append("وظیفهٔ ۴ مستقل است")
+        elif row["review"]:
+            category = "گوناگون"
+        item["category"] = category
+        item["destination"] = None
+        size = len((row["wikitext"]+"\n\n").encode("utf-8"))
+        if size > byte_limit:
+            reasons.append("بحث بزرگ؛ نیازمند بررسی")
+        if not reasons:
+            page, count, used = sizes.get(category, (1, 0, 0))
+            if count >= page_limit or used + size > byte_limit:
+                page, count, used = page+1, 0, 0
+            item["destination"] = f"{SOURCE}/{category}/{page}"
+            sizes[category] = (page, count+1, used+size)
         item["reasons"] = reasons
+        item["status"] = "keep" if reasons else "candidate"
         result.append(item)
-    eligible = sorted((x for x in result if not x["reasons"]), key=lambda x:x["last_activity"])
-    for item in eligible[max(0,len(result)-minimum):]:
-        item["reasons"].append("حداقل بحث‌های باقی‌مانده")
-    for item in result:
-        item["status"] = "keep" if item["reasons"] else "candidate"
     return result
 
 def run():
@@ -61,6 +70,9 @@ def run():
     report = ["# گزارش آزمایشی", "", f"نشان‌ها: {len(awards)}", f"گفتگوها: {len(rows)}", ""]
     for category,count in Counter(x["category"] for x in rows).items():
         report.append(f"- {category}: {count}")
+    report += ["", "صفحات پیشنهادی:"]
+    for dest,parts in grouped.items():
+        report.append(f"- {dest}: {len(parts)}")
     report += ["", "دلایل عدم بایگانی (ممکن است هم‌پوشانی داشته باشند):"]
     for reason,count in Counter(r for x in rows for r in x["reasons"]).most_common():
         report.append(f"- {reason}: {count}")
