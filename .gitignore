@@ -4,3 +4,8 @@ output/
 .env
 user-password.py
 *.lwp
+
+/labels.csv
+/labels6.csv
+
+/labels-*.json
