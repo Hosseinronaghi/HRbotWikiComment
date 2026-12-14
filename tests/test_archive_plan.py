@@ -21,3 +21,12 @@ class ArchiveTests(unittest.TestCase):
     def test_uncertain_goes_to_misc(self):
         row = dict(wikitext="متن", category="پرسش و پاسخ", review=True)
         self.assertEqual(plan([row])[0]["category"], "گوناگون")
+
+    def test_chronological_order(self):
+        row = dict(category="مشکلات فنی", review=False)
+        late = dict(row, wikitext="۱۲:۰۰، ۲ ژانویه ۲۰۲۵ (UTC)")
+        early = dict(row, wikitext="۱۲:۰۰، ۲ ژانویه ۲۰۲۰ (UTC)")
+        undated = dict(row, wikitext="بدون تاریخ")
+        items = plan([late, undated, early], page_limit=1)
+        self.assertEqual(items[0]["wikitext"], early["wikitext"])
+        self.assertEqual(items[-1]["wikitext"], undated["wikitext"])
