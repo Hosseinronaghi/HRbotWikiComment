@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 import requests
 import mwparserfromhell
+from detection import evidence
 
 API = "https://fa.wikipedia.org/w/api.php"
 SOURCE = "بحث کاربر:Hosseinronaghi"
@@ -16,26 +17,14 @@ RULES = {
     "پرسش و پاسخ": r"پرسش|سؤال|سوال|چگونه|چطور|راهنمایی|[؟?]",
 }
 SESSION = requests.Session()
-SESSION.headers["User-Agent"] = "HRbotWikiComment/0.4 (https://fa.wikipedia.org/wiki/User:HRBot)"
+SESSION.headers["User-Agent"] = "HRbotWikiComment/0.5 (https://fa.wikipedia.org/wiki/User:HRBot)"
 
 def normalize(s):
     return re.sub(r"\s+", " ", s.replace("ي","ی").replace("ك","ک").replace("\u200c"," ")).strip()
 
 def classify(title, body):
-    scores = {}
-    for category, pattern in RULES.items():
-        title_text = normalize(title)
-        body_text = normalize(body)
-        if category == "پرسش و پاسخ":
-            pattern = pattern.replace("|[؟?]", "")
-        scores[category] = 5 * min(2, len(re.findall(pattern, title_text, re.I))) + min(2, len(re.findall(pattern, body_text, re.I)))
-        if category == "پرسش و پاسخ" and re.search(r"[؟?]", title_text):
-            scores[category] += 2
-    ranked = sorted(scores, key=scores.get, reverse=True)
-    top = ranked[0]
-    if scores[top] == 0:
-        return "گوناگون", True
-    return top, scores[top] < 4 or scores[top] == scores[ranked[1]]
+    category, review, _ = evidence(title, body)
+    return category, review
 
 def sections(text):
     code = mwparserfromhell.parse(text)
@@ -78,7 +67,7 @@ def collect(task, include_legacy=True):
     for page in pages:
         revision, text = read_page(page)
         for title, body in sections(text):
-            category, review = classify(title, body)
+            category, review, signals = evidence(title, body)
             if task == 4 and category != "نشان‌ها و تقدیرها":
                 continue
             key = hashlib.sha256(body.strip().encode()).hexdigest()
@@ -86,7 +75,7 @@ def collect(task, include_legacy=True):
             if key in seen:
                 seen[key]["origins"].append(origin)
                 continue
-            row = dict(title=title, category=category, review=review, source=page, revision=revision, wikitext=body, origins=[origin])
+            row = dict(title=title, category=category, review=review, source=page, revision=revision, wikitext=body, origins=[origin], evidence=signals)
             seen[key] = row
             rows.append(row)
     return rows
