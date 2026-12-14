@@ -20,7 +20,7 @@ DAY = r"(\d{1,2})\s+("+MONTH+r")\s+(\d{4})"
 SEP = r"[\s،,]+"
 ZONE = r"\s*\((?:UTC|یوتی\s*سی|زمان هماهنگ جهانی)\)"
 DATE_A = re.compile(CLOCK+SEP+DAY+ZONE,re.I)
-DATE_B = re.compile(DAY+SEP+CLOCK+ZONE,re.I)
+DATE_B = re.compile(DAY+SEP+r"(?:ساعت\s+)?"+CLOCK+ZONE,re.I)
 
 def dates(text):
     text = clean(text)
