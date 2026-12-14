@@ -118,6 +118,10 @@ def evidence(title, body, aliases=None):
             heading_code.replace(link, " ")
     t = clean(heading_code.strip_code(keep_template_params=True))
     first, rest = split_message(str(discussion(body)))
+    # A signed closure can precede the original request in archived threads.
+    if rest and re.search(r"\{\{\s*بسته(?:\||\})", first) and not re.search(
+            r"\w", visible(mwparserfromhell.parse(first))):
+        first, rest = split_message(rest)
     code = mwparserfromhell.parse(first)
     templates = [clean(x.name) for x in code.filter_templates()]
     links = [str(x.title).strip().lstrip(":").split("#")[0].strip() for x in code.filter_wikilinks()]
@@ -197,6 +201,16 @@ def opening_text(title, message):
 
 
 INTENTS = [
+    ("موارد اجرایی", "اختلاف و رسیدگی", r"ویرایش من را .{0,55}خنثی کرد|دلیل حذف ویرایش|شکایت ها .{0,50}دستکاری", opening_text),
+    ("نام‌گذاری و انتقال", "نام‌گذاری", r"ابهام زدایی باشد|تغییر نام و تغییر مسیر|تغییر مسیر دادم|سرراست کردن تغییرمسیر|انتقال رده براساس", opening_text),
+    ("مقاله‌ها", "ترجمه", r"ترجمه و ویرایش کرده|نام لاتین .{0,65}به انگلیسی", opening_text),
+    ("مقاله‌ها", "بازبینی پیش‌نویس", r"بازبینی پیش نویس|پیش نویس .{0,180}بازبینی|صفحه تمرین .{0,70}تایید|تذکرات بازنویسی", opening_text),
+    ("مقاله‌ها", "منابع", r"منبع این حرف|منبعی که .{0,60}معرفی کنید|سرقت ادبی", opening_text),
+    ("مشکلات فنی", "خطا و الگو", r"خطا در ارجاع|الگوهای جدیدی که می سازید", opening_text),
+    ("حذف و نظرخواهی", "حذف و بازبینی", r"سرشناس نیست|برچسب سرشناسی|برچسب زمان برای بهبودی|حذف زمان دار بر روی", opening_text),
+    ("سیاست‌ها و رهنمودها", "سیاست و اجماع", r"مطالب افتراآمیز|سیاست ها را کامل مطالعه|ارتباط کاری دارم.{0,80}سیاست", opening_text),
+    ("پرسش و پاسخ", "درخواست راهنمایی", r"اطلاعاتی در زمینه ویراستاری|آیا شما واقعا", opening_text),
+    ("پیام‌های دوستانه", "احوالپرسی و قدردانی", r"به امید آزادی|بمان برای ما|سلام بر تو که|بهترین پیام همان", opening_text),
     ("اطلاع‌رسانی‌ها", "پیام ربات", r"ربات:\s*سلام دوست عزیز|بر پایه اصول ویرایشی ویکی پدیای فارسی نیست|can't read persian", opening_text),
     ("اطلاع‌رسانی‌ها", "دعوت", r"^دعوت ?نامه|^دعوت به شرکت", heading_text),
     ("اطلاع‌رسانی‌ها", "اعلان", r"^مشکل حق تکثیر در پرونده|^پیشنهاد حذف .{0,180}بحثی درباره اینکه|^آگاه سازی بحث|^اعطای دسترسی|^نامزدی .*حذف|^ویکی پدیا:حذف زمان دار|برای مقاله .{1,100}پیشنهاد داده شده است", opening_text),

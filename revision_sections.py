@@ -26,18 +26,59 @@ def section_map(text):
     return paths, counts
 
 
-def changed_sections(old, new):
+def section_changes(old, new):
     a, b = old.splitlines(), new.splitlines()
     ah, ac = section_map(old)
     bh, bc = section_map(new)
-    found = set()
+    before, after = set(), set()
+    added, removed = [], []
     for tag, i, j, k, l in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
         if tag != "equal":
-            found.update(bh[k:l])
-            found.update(ah[i:j])
-    if any(max(ac[name], bc[name]) > 1 for name in found):
-        found.add("")  # A repeated heading cannot identify a unique thread.
-    return sorted(found)
+            for lines, paths, start, end, names, changes in (
+                (a, ah, i, j, before, removed), (b, bh, k, l, after, added)
+            ):
+                for n in range(start, end):
+                    if lines[n].strip():
+                        names.add(paths[n])
+                        changes.append(lines[n].strip())
+    found = before | after
+    duplicate = any(max(ac[name], bc[name]) > 1 for name in found)
+    if duplicate:
+        found.add("")
+    return sorted(found), before, after, duplicate, added, removed
+
+
+def changed_sections(old, new):
+    return section_changes(old, new)[0]
+
+
+def reason(names):
+    if not names:
+        return "unchanged"
+    if names == [""]:
+        return "outside-heading"
+    if "" in names:
+        return "lead-or-duplicate"
+    return "multiple" if len(names) > 1 else "single"
+
+
+def rename(old, new, before, after):
+    if len(before) != 1 or len(after) != 1 or before == after:
+        return None
+    previous, current = next(iter(before)), next(iter(after))
+    if not previous or not current:
+        return None
+    # Require both a unique heading replacement and an unchanged nonempty body.
+    def extract(text, name, other):
+        paths, counts = section_map(text)
+        if counts[name] != 1 or counts[other]:
+            return ""
+        lines = [line for path, line in zip(paths, text.split("\n")) if path == name]
+        return "\n".join(lines[1:]).strip()
+    body = extract(old, previous, current)
+    if body and body == extract(new, current, previous):
+        return dict(previous=previous, current=current)
+    return None
 
 
 def revision_pair(revid, parentid):
@@ -52,9 +93,30 @@ def revision_pair(revid, parentid):
     return (texts[parentid] if parentid else "", texts[revid])
 
 def inspect_pair(old, new):
-    candidates = changed_sections(old, new)
-    result = dict(candidates=candidates)
-    if old.strip() and not new.strip():
+    candidates, before, after, duplicate, added, removed = section_changes(old, new)
+    kind = reason(candidates)
+    if duplicate:
+        kind = "duplicate-heading"
+    elif kind == "lead-or-duplicate":
+        kind = "lead-and-section"
+    result = dict(candidates=candidates, kind=kind, before=sorted(before), after=sorted(after))
+    result["diagnosed"] = True
+    changed = added + removed
+    if changed and all(re.fullmatch(r"\*\s*(?:\[\[.+?\]\]\s*[>←]\s*\[\[.+?\]\]|[^@]+@[^@]+)", line)
+                       and not dates(line) for line in changed):
+        result["batch_requests"] = len(changed)
+    if changed and all(re.fullmatch(r"\[\[(?:رده|Category):[^\]]+\]\]", line, re.I) for line in changed):
+        result["excluded"] = "category-only"
+    if kind == "multiple":
+        renamed = rename(old, new, before, after)
+        if renamed:
+            result.update(kind="renamed", renamed=renamed)
+            candidates = [renamed["current"]]
+    if kind == "outside-heading":
+        result["has_headings"] = bool(section_map(new)[1] or section_map(old)[1])
+    if re.fullmatch(r"\s*#(?:redirect|تغییر[\s‌]*مسیر)\s*\[\[[^\n]+?\]\]\s*", new, re.I):
+        result["excluded"] = "redirect"
+    elif old.strip() and not new.strip():
         result["excluded"] = "blanking"
     elif old.split() == new.split():
         result["excluded"] = "formatting"
@@ -73,7 +135,7 @@ def inspect_pair(old, new):
     return result
 
 
-def resolve(edits, path, budget=200, progress=None, enrich=False):
+def resolve(edits, path, budget=200, progress=None, enrich=False, diagnose=False):
     path.parent.mkdir(parents=True,exist_ok=True)
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("CREATE TABLE IF NOT EXISTS sections_v3 (rev INTEGER PRIMARY KEY, candidates TEXT NOT NULL)")
@@ -87,7 +149,8 @@ def resolve(edits, path, budget=200, progress=None, enrich=False):
             if hint and not enrich and not details:
                 yield item
                 continue
-            needs_fetch = details is None or (enrich and "analyzed" not in details)
+            legacy = details and not details.get("diagnosed")
+            needs_fetch = details is None or (enrich and "analyzed" not in details) or (diagnose and legacy)
             if needs_fetch and done >= budget:
                 if hint:
                     yield dict(item, resolution="summary", enrichment="budget")
@@ -117,8 +180,9 @@ def resolve(edits, path, budget=200, progress=None, enrich=False):
                 db.execute("INSERT OR REPLACE INTO sections_v3 VALUES (?,?)", (rev, json.dumps(details)))
                 db.commit()
             candidates = details["candidates"]
-            title = candidates[0] if len(candidates) == 1 else ""
-            if hint and clean(hint[1]) != title:
+            details.setdefault("kind", reason(candidates))
+            title = details.get("renamed", {}).get("current") or (candidates[0] if len(candidates) == 1 else "")
+            if hint and clean(hint[1]) not in (title, details.get("renamed", {}).get("previous")):
                 yield dict(item, resolution="summary", candidates=candidates, mismatch=True)
                 continue
             yield dict(item, resolved_section=title, **details,

@@ -1,4 +1,4 @@
-"""Safe archive planning, version 0.7.0. No wiki writes."""
+"""Safe archive planning, version 0.8.0. No wiki writes."""
 from datetime import datetime, timezone
 import argparse
 from collections import Counter
@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 from bot import collect, SOURCE
 from review import review_sheet
+from audit import archive_audit, compare_topics
 
 from detection import dates, AWARDS, discussion
 KEEP = re.compile(r"عدم بایگانی|بایگانی نشود|بایگانی نکن|do not archive|noarchive|nobots|bots\s*\|", re.I)
@@ -62,6 +63,9 @@ def run():
     awards = [r for r in all_rows if r["category"] == AWARDS]
     rows = plan([r for r in all_rows if not args.current_only or r["source"] == SOURCE])
     review_sheet(rows, out)
+    matches = archive_audit(all_rows, out)
+    if not args.current_only:
+        compare_topics(rows, out)
     for name, items in [("awards", awards), ("awards-review", [r for r in awards if r["review"]]),
                         ("topics-review", [r for r in rows if r["review"] and r["category"] != AWARDS])]:
         (out/(name+".json")).write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -73,6 +77,7 @@ def run():
             grouped.setdefault(item["destination"], []).append(item["wikitext"])
     (out/"archive-preview.wiki").write_text("\n\n".join("<!-- مقصد پیشنهادی: "+dest+" -->\n"+"\n\n".join(parts) for dest,parts in grouped.items()),encoding="utf-8")
     report = ["# گزارش آزمایشی", "", f"نشان‌ها: {len(awards)}", f"گفتگوها: {len(rows)}", ""]
+    report.append(f"تطبیق متن امضاشده در چند عنوان یا صفحه: {matches}")
     for category,count in Counter(x["category"] for x in rows).items():
         report.append(f"- {category}: {count}")
     report.append(f"موضوع نیازمند بازبینی: {sum(bool(x['review']) for x in rows)}")

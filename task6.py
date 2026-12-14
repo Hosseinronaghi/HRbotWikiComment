@@ -105,7 +105,13 @@ def screen(edits, excluded):
             reason = "notification"
         elif re.match(r"^(?:ابرابزار$|جایگزینی با .*اشتباه یاب|ویرایش .* به آخرین تغییری که)", summary):
             reason = "cleanup"
-        elif re.match(r"^Hosseinronaghi صفحه", summary) and "منتقل" in summary:
+        elif re.match(r"^افزودن \[\[:ویکی پدیا:نظرخواهی برای حذف/[^]]+\]\]\.?$", summary):
+            reason = "board-maintenance"
+        elif re.match(r"^افزودن .*ابزار اعلان به کاربران", summary):
+            reason = "notification"
+        elif re.match(r"^افزودن (?:\{\{ادغام شد (?:از|در)\||\[\[الگو:پیشینه حذف\]\])", summary):
+            reason = "history-template"
+        elif re.match(r"^Hosseinronaghi صفحه", summary) and re.search("منتقل|تغییر ?نام داد", summary):
             reason = "move"
         else:
             yield edit
@@ -117,10 +123,14 @@ def screen(edits, excluded):
 
 def annotated(edits, excluded, archives):
     for edit in edits:
+        if edit.get("batch_requests") and re.search(r"درخواست (?:تغییر ?نام|انتقال)", normalize(edit["title"])):
+            excluded.append(dict(revid=edit["revid"], title=edit["title"], reason="request-list",
+                                 requests=edit["batch_requests"]))
+            continue
         if edit.get("excluded"):
             excluded.append(dict(revid=edit["revid"], title=edit["title"], reason=edit["excluded"]))
             continue
-        section = section_hint(edit.get("comment")) or edit.get("resolved_section", "")
+        section = edit.get("resolved_section") or section_hint(edit.get("comment"))
         root = archive_root(edit["title"])
         matches = archives.get((root, normalize(section)), [])
         exact = [m for m in matches if m["fingerprint"] == edit.get("fingerprint")]
@@ -147,7 +157,7 @@ def build_index(edits):
             continue
         seen.add(rev)
         title = edit["title"]
-        section = section_hint(edit.get("comment", "")) or edit.get("resolved_section", "")
+        section = edit.get("resolved_section") or section_hint(edit.get("comment"))
         category = classify_page(title, edit["ns"], section)
         # Without a section hint, avoid merging unrelated edits on the same page.
         archive = edit.get("archive")
@@ -169,7 +179,10 @@ def build_index(edits):
         row["last"] = max(row["last"], edit["timestamp"])
         row["revisions"].append(rev)
         method = edit.get("resolution", "summary" if section else "unknown")
-        row["details"].append(dict(revid=rev, method=method, enrichment=edit.get("enrichment"), candidates=edit.get("candidates", []),
+        row["details"].append(dict(revid=rev, method=method,
+                                   kind=edit.get("kind", method), renamed=edit.get("renamed"),
+                                   before=edit.get("before"), after=edit.get("after"),
+                                   has_headings=edit.get("has_headings"), enrichment=edit.get("enrichment"), candidates=edit.get("candidates", []),
                                    archive=archive, archive_method=edit.get("archive_method"),
                                    archive_candidates=edit.get("archive_candidates", []),
                                    opening=edit.get("opening")))
@@ -269,6 +282,7 @@ def main():
     parser.add_argument("--resolve-budget",type=int,default=200,help="Maximum new revision pairs; cached results reused")
     parser.add_argument("--refresh", action="store_true", help="Rebuild public history with --limit 0")
     parser.add_argument("--enrich", action="store_true", help="Also fetch opening messages for summary-only and older cached edits")
+    parser.add_argument("--diagnose", action="store_true", help="Recheck legacy diffs within budget")
     args = parser.parse_args()
     if args.refresh and args.limit:
         parser.error("--refresh requires --limit 0")
@@ -282,15 +296,18 @@ def main():
     def report_progress(number, budget):
         print(f"در حال مقایسهٔ جفت نسخهٔ {number} از سقف {budget} مقایسهٔ جدید", flush=True)
 
-    resolved = resolve(screen(edits, excluded), DATABASE, args.resolve_budget, progress=report_progress, enrich=args.enrich)
+    resolved = resolve(screen(edits, excluded), DATABASE, args.resolve_budget, progress=report_progress, enrich=args.enrich, diagnose=args.diagnose)
     rows = build_index(annotated(resolved, excluded, archive_map()))
     out = Path("output/task6")
+    from audit import audit_index, compare_index
+    diagnostics = audit_index(edits, rows, excluded, out)
+    compare_index(out, rows, excluded, args.limit)
     topics = topic_index(rows)
     export(rows, out)
     review_sheet(topics, out)
     (out/"topics.json").write_text(json.dumps(topics, ensure_ascii=False, indent=2), encoding="utf-8")
     (out/"excluded.json").write_text(json.dumps(excluded, ensure_ascii=False, indent=2), encoding="utf-8")
-    stats = dict(total=len(edits), excluded=len(excluded), groups=len(rows),
+    stats = dict(diagnostics=diagnostics, total=len(edits), excluded=len(excluded), groups=len(rows),
                  review=sum(r["review"] for r in rows), unknown=sum(not r["section"] for r in rows),
                  topic_review=sum(r["topic_review"] for r in rows),
                  enrichment=Counter(d["enrichment"] for r in rows for d in r["details"] if d.get("enrichment")),
