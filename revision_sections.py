@@ -1,6 +1,7 @@
 """Resolve changed sections from public revision pairs, with resumable cache."""
 import requests
 import difflib
+from contextlib import closing
 import json
 from collections import Counter
 import mwparserfromhell
@@ -71,9 +72,9 @@ def inspect_pair(old, new):
     return result
 
 
-def resolve(edits, path, budget=200):
+def resolve(edits, path, budget=200, progress=None):
     path.parent.mkdir(parents=True,exist_ok=True)
-    with sqlite3.connect(path) as db:
+    with closing(sqlite3.connect(path)) as db, db:
         db.execute("CREATE TABLE IF NOT EXISTS sections_v3 (rev INTEGER PRIMARY KEY, candidates TEXT NOT NULL)")
         done = 0
         for edit in edits:
@@ -90,6 +91,8 @@ def resolve(edits, path, budget=200):
                 continue
             else:
                 done += 1
+                if progress and (done == 1 or done % 10 == 0 or done == budget):
+                    progress(done, budget)
                 try:
                     old, new = revision_pair(rev, edit.get("parentid", 0))
                     details = inspect_pair(old, new)

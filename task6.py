@@ -56,6 +56,8 @@ def contributions(limit=0):
         for edit in data["query"]["usercontribs"]:
             yield edit
             count += 1
+            if count % 500 == 0:
+                print(f"مشارکت‌های خوانده‌شده در این اجرا: {count}", flush=True)
             if limit and count >= limit:
                 return
         continuation = data.get("continue")
@@ -219,8 +221,14 @@ def main():
     if args.limit < 0 or args.resolve_budget < 0:
         parser.error("limit must be nonnegative")
     excluded = []
+    print("در حال بررسی تاریخچهٔ مشارکت‌ها…", flush=True)
     edits = history(contributions, args.limit, args.refresh)
-    resolved = resolve(screen(edits, excluded), DATABASE, args.resolve_budget)
+    print(f"تعداد مشارکت‌ها برای بررسی: {len(edits)}", flush=True)
+
+    def report_progress(number, budget):
+        print(f"در حال مقایسهٔ جفت نسخهٔ {number} از سقف {budget} مقایسهٔ جدید", flush=True)
+
+    resolved = resolve(screen(edits, excluded), DATABASE, args.resolve_budget, progress=report_progress)
     rows = build_index(annotated(resolved, excluded, archive_map()))
     out = Path("output/task6")
     export(rows, out)
@@ -231,6 +239,8 @@ def main():
                  methods=Counter(d["method"] for r in rows for d in r["details"]),
                  archives=Counter(d["archive_method"] for r in rows for d in r["details"] if d["archive_method"]))
     (out/"report.json").write_text(json.dumps(stats, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"مقایسه‌های باقی‌مانده به دلیل سقف اجرا: {stats['methods']['budget']}")
+    print(f"مقایسه‌های ناموفق در دریافت نسخه: {stats['methods']['unavailable']}")
     print(f"خارج از نمایه: {len(excluded)}")
     print(f"ویرایش‌ها: {sum(len(r['revisions']) for r in rows)}")
     print(f"گروه‌های پیشنهادی: {len(rows)}")

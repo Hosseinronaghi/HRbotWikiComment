@@ -115,6 +115,16 @@ class Persistence(unittest.TestCase):
             self.assertEqual(list(resolve([edit(1)], self.db, budget))[0]["resolution"], state)
         self.assertEqual(pair.call_count, 2)
 
+    @patch("revision_sections.time.sleep")
+    @patch("revision_sections.revision_pair", return_value=("", "== سلام ==\nمتن"))
+    def test_progress_only_for_new_pairs(self, pair, sleep):
+        progress = Mock()
+        edits = [edit(1, comment="/* سلام */"), edit(2), edit(3)]
+        list(resolve(edits, self.db, 1, progress))
+        progress.assert_called_once_with(1, 1)
+        list(resolve(edits[:2], self.db, 1, progress))
+        self.assertEqual(progress.call_count, 1)
+
     def test_repagination(self):
         rows = build_index([edit(1), edit(2)])
         export(rows, self.out, 1)

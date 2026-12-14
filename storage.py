@@ -1,5 +1,6 @@
 """Public read-only snapshots and resumable contribution history."""
 import hashlib
+from contextlib import closing
 import json
 import re
 import sqlite3
@@ -24,7 +25,7 @@ def connect(path=DATABASE):
 
 
 def snapshot(title, revision, loader, path=DATABASE):
-    with connect(path) as db:
+    with closing(connect(path)) as db, db:
         row = db.execute("SELECT data FROM pages WHERE title=? AND rev=?", (title, revision)).fetchone()
         if row:
             return json.loads(row[0])
@@ -35,7 +36,7 @@ def snapshot(title, revision, loader, path=DATABASE):
 
 def history(fetch, limit, refresh=False, path=DATABASE):
     # Only an unbounded completed scan establishes a safe incremental checkpoint.
-    with connect(path) as db:
+    with closing(connect(path)) as db, db:
         marker = db.execute("SELECT head FROM sync WHERE scope='all'").fetchone()
         stop = marker[0] if marker and not refresh else None
         if refresh and not limit:
@@ -60,12 +61,12 @@ def fingerprint(text):
 
 
 def archive_root(title):
-    return re.split(r"/(?:بایگانی|آرشیو|archive)(?=\s|/|\d|$)", clean(title), 1, flags=re.I)[0]
+    return re.split(r"/(?:بایگانی|آرشیو|archive)(?=\s|/|\d|$)", clean(title), maxsplit=1, flags=re.I)[0]
 
 
 def archive_map(path=DATABASE):
     result = {}
-    with connect(path) as db:
+    with closing(connect(path)) as db, db:
         for title, rev, data in db.execute("SELECT title,rev,data FROM pages"):
             root = archive_root(title)
             if root == clean(title):
