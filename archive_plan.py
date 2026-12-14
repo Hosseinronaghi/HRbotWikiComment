@@ -1,4 +1,4 @@
-"""Safe archive planning, version 0.4.0. No wiki writes."""
+"""Safe archive planning, version 0.5.0. No wiki writes."""
 from datetime import datetime, timezone
 import argparse
 from collections import Counter
@@ -7,21 +7,9 @@ import json
 from pathlib import Path
 from bot import collect, SOURCE
 
-MONTHS = dict(zip("ژانویه فوریه مارس آوریل مه ژوئن ژوئیه اوت سپتامبر اکتبر نوامبر دسامبر".split(), range(1,13)))
-MONTHS.update({"ژانویهٔ":1,"فوریهٔ":2,"ژوئن":6,"ژوئیهٔ":7,"جولای":7,"آگوست":8,"می":5,"آپریل":4})
-MONTHS.update(dict(zip("January February March April May June July August September October November December".split(), range(1,13))))
-DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩","01234567890123456789")
-DATE = re.compile(r"(\d{1,2}):(\d{2})[،,]?\s+(\d{1,2})\s+([\w‌ٔ]+)\s+(\d{4})\s*\((?:UTC|یوتی‌سی|یوتی سی)\)", re.I)
+from detection import dates
 KEEP = re.compile(r"عدم بایگانی|بایگانی نشود|بایگانی نکن|do not archive|noarchive|nobots|bots\s*\|", re.I)
 
-def dates(text):
-    result = []
-    for h,m,d,month,y in DATE.findall(text.translate(DIGITS)):
-        try:
-            result.append(datetime(int(y), MONTHS[month] if month in MONTHS else MONTHS[month.title()], int(d), int(h), int(m), tzinfo=timezone.utc))
-        except (KeyError, ValueError):
-            continue
-    return sorted(result)
 
 def plan(rows, now=None, page_limit=30, byte_limit=100000):
     if page_limit < 1 or byte_limit < 1:
@@ -43,6 +31,7 @@ def plan(rows, now=None, page_limit=30, byte_limit=100000):
             reasons.append("وظیفهٔ ۴ مستقل است")
         elif row["review"]:
             category = "گوناگون"
+        item["suggested_category"] = row["category"]
         item["category"] = category
         item["destination"] = None
         size = len((row["wikitext"]+"\n\n").encode("utf-8"))
@@ -77,6 +66,7 @@ def run():
     report = ["# گزارش آزمایشی", "", f"نشان‌ها: {len(awards)}", f"گفتگوها: {len(rows)}", ""]
     for category,count in Counter(x["category"] for x in rows).items():
         report.append(f"- {category}: {count}")
+    report.append(f"موضوع نیازمند بازبینی: {sum(bool(x['review']) for x in rows)}")
     report += ["", "منابع بررسی‌شده دارای گفتگو:"]
     origins = Counter(o["source"] for x in rows for o in x.get("origins", []))
     for source,count in sorted(origins.items()):
