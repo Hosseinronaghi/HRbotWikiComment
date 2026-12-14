@@ -5,6 +5,7 @@ import re
 from collections import defaultdict, Counter
 from pathlib import Path
 from bot import query, normalize
+from revision_sections import resolve
 
 USER = "Hosseinronaghi"
 ROOT = "کاربر:Hosseinronaghi/گفتگوها"
@@ -67,14 +68,14 @@ def build_index(edits):
             continue
         seen.add(rev)
         title = edit["title"]
-        section = section_hint(edit.get("comment", ""))
+        section = section_hint(edit.get("comment", "")) or edit.get("resolved_section", "")
         category = classify_page(title, edit["ns"], section)
         # Without a section hint, avoid merging unrelated edits on the same page.
         key = (edit.get("pageid", title), section if section else rev)
         if key not in groups:
             groups[key] = dict(title=title, section=section, category=category,
                                first=edit["timestamp"], last=edit["timestamp"],
-                               revisions=[], titles=[])
+                               revisions=[], titles=[], resolution=edit.get("resolution", "summary" if section else "unknown"))
         row = groups[key]
         row["first"] = min(row["first"], edit["timestamp"])
         row["last"] = max(row["last"], edit["timestamp"])
@@ -93,7 +94,7 @@ def export(rows, out, page_limit=100):
     categories = defaultdict(list)
     for row in rows:
         categories[row["category"]].append(row)
-    index = ["== نمایهٔ مشارکت در گفتگوها ==", "نمایهٔ آزمایشی؛ عنوان بخش از خلاصهٔ ویرایش استخراج شده و ممکن است نیازمند بررسی باشد."]
+    index = ["== نمایهٔ مشارکت در گفتگوها ==", "نمایهٔ آزمایشی؛ عنوان بخش از خلاصهٔ ویرایش یا مقایسهٔ نسخه‌ها استخراج شده و ممکن است نیازمند بررسی باشد."]
     for category, items in sorted(categories.items()):
         index.append(f"=== {category} ===")
         for offset in range(0,len(items),page_limit):
@@ -112,10 +113,11 @@ def export(rows, out, page_limit=100):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--limit",type=int,default=200,help="Maximum edits; 0 means all public matching contributions")
+    parser.add_argument("--resolve-budget",type=int,default=200,help="Maximum new revision pairs; cached results reused")
     args = parser.parse_args()
-    if args.limit < 0:
+    if args.limit < 0 or args.resolve_budget < 0:
         parser.error("limit must be nonnegative")
-    rows = build_index(contributions(args.limit))
+    rows = build_index(resolve(contributions(args.limit), Path("output/task6-cache.sqlite"), args.resolve_budget))
     export(rows, Path("output/task6"))
     print(f"ویرایش‌ها: {sum(len(r['revisions']) for r in rows)}")
     print(f"گروه‌های پیشنهادی: {len(rows)}")
