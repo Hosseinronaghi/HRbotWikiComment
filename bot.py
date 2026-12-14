@@ -16,7 +16,7 @@ RULES = {
     "پرسش و پاسخ": r"پرسش|سؤال|سوال|چگونه|چطور|راهنمایی|[؟?]",
 }
 SESSION = requests.Session()
-SESSION.headers["User-Agent"] = "HRbotWikiComment/0.1 (https://fa.wikipedia.org/wiki/User:HRBot)"
+SESSION.headers["User-Agent"] = "HRbotWikiComment/0.4 (https://fa.wikipedia.org/wiki/User:HRBot)"
 
 def normalize(s):
     return re.sub(r"\s+", " ", s.replace("ي","ی").replace("ك","ک").replace("\u200c"," ")).strip()
@@ -69,11 +69,11 @@ def read_page(title):
     rev = page["revisions"][0]
     return rev["revid"], rev["slots"]["main"]["content"]
 
-def collect(task):
+def collect(task, include_legacy=True):
     pages = [SOURCE]
-    if task == 4:
-        pages.extend(archives())
-    seen = set()
+    if task == 4 or include_legacy:
+        pages.extend(sorted(set(archives())))
+    seen = {}
     rows = []
     for page in pages:
         revision, text = read_page(page)
@@ -82,17 +82,21 @@ def collect(task):
             if task == 4 and category != "نشان‌ها و تقدیرها":
                 continue
             key = hashlib.sha256(body.strip().encode()).hexdigest()
+            origin = dict(source=page, revision=revision)
             if key in seen:
+                seen[key]["origins"].append(origin)
                 continue
-            seen.add(key)
-            rows.append(dict(title=title, category=category, review=review, source=page, revision=revision, wikitext=body))
+            row = dict(title=title, category=category, review=review, source=page, revision=revision, wikitext=body, origins=[origin])
+            seen[key] = row
+            rows.append(row)
     return rows
 
 def main():
     parser = argparse.ArgumentParser(description="Read-only preview")
     parser.add_argument("task", type=int, choices=[4,5])
+    parser.add_argument("--current-only", action="store_true", help="Task 5: skip legacy archives")
     args = parser.parse_args()
-    rows = collect(args.task)
+    rows = collect(args.task, include_legacy=not args.current_only)
     out = Path("output")
     out.mkdir(exist_ok=True)
     (out / f"task{args.task}.json").write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
