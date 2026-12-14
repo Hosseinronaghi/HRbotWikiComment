@@ -1,5 +1,6 @@
-"""Safe archive planning, version 0.3.0. No wiki writes."""
-from datetime import datetime, timezone, timedelta
+"""Safe archive planning, version 0.4.0. No wiki writes."""
+from datetime import datetime, timezone
+import argparse
 from collections import Counter
 import re
 import json
@@ -27,7 +28,10 @@ def plan(rows, now=None, page_limit=30, byte_limit=100000):
         raise ValueError("Invalid page limits")
     result = []
     sizes = {}
-    for row in rows:
+    def order(row):
+        stamps = dates(row["wikitext"])
+        return (not bool(stamps), stamps[0] if stamps else datetime.max.replace(tzinfo=timezone.utc))
+    for row in sorted(rows, key=order):
         item = dict(row)
         stamps = dates(row["wikitext"])
         item["last_activity"] = stamps[-1].isoformat() if stamps else None
@@ -56,10 +60,13 @@ def plan(rows, now=None, page_limit=30, byte_limit=100000):
     return result
 
 def run():
+    parser = argparse.ArgumentParser(description="Read-only topic organization")
+    parser.add_argument("--current-only", action="store_true")
+    args = parser.parse_args()
     out = Path("output")
     out.mkdir(exist_ok=True)
     awards = collect(4)
-    rows = plan(collect(5), datetime.now(timezone.utc))
+    rows = plan(collect(5, include_legacy=not args.current_only), datetime.now(timezone.utc))
     (out/"archive-plan.json").write_text(json.dumps(rows,ensure_ascii=False,indent=2),encoding="utf-8")
     (out/"awards-preview.wiki").write_text("\n\n".join(x["wikitext"]+"\n<small>[[Special:PermanentLink/"+str(x["revision"])+"|منبع]]</small>" for x in awards),encoding="utf-8")
     grouped = {}
@@ -70,9 +77,18 @@ def run():
     report = ["# گزارش آزمایشی", "", f"نشان‌ها: {len(awards)}", f"گفتگوها: {len(rows)}", ""]
     for category,count in Counter(x["category"] for x in rows).items():
         report.append(f"- {category}: {count}")
+    report += ["", "منابع بررسی‌شده دارای گفتگو:"]
+    origins = Counter(o["source"] for x in rows for o in x.get("origins", []))
+    for source,count in sorted(origins.items()):
+        report.append(f"- {source}: {count}")
+    report.append(f"نسخه‌های تکراری دقیق: {sum(max(0,len(x.get('origins',[]))-1) for x in rows)}")
     report += ["", "صفحات پیشنهادی:"]
     for dest,parts in grouped.items():
         report.append(f"- {dest}: {len(parts)}")
+    index = ["== فهرست موضوعی گفتگوها =="]
+    for dest in grouped:
+        index.append(f"* [[{dest}]] ({len(grouped[dest])})")
+    (out/"index-preview.wiki").write_text("\n".join(index)+"\n",encoding="utf-8")
     report += ["", "دلایل عدم بایگانی (ممکن است هم‌پوشانی داشته باشند):"]
     for reason,count in Counter(r for x in rows for r in x["reasons"]).most_common():
         report.append(f"- {reason}: {count}")
