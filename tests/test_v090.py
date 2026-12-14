@@ -179,3 +179,16 @@ class LineBoundaries(unittest.TestCase):
             r = inspect_pair(old, old.replace("قدیم", "تازه"))
             self.assertEqual(r["candidates"], ["ب"])
             self.assertEqual(r["excerpt"], "تازه")
+
+
+class ArchiveGroups(unittest.TestCase):
+    def test_exact_signed_copy(self):
+        from task6 import build_index
+        base = dict(revid=1, ns=3, title="بحث کاربر:الف", resolved_section="موضوع",
+                    opening="2025-01-01", excerpt=MSG, fingerprint="same", timestamp="2025-01-02T00:00:00Z")
+        copy = dict(base, revid=2, title="بحث کاربر:الف/بایگانی ۱")
+        rows = build_index([base,copy])
+        self.assertEqual(len(rows),1)
+        self.assertEqual(set(rows[0]["revisions"]),{1,2})
+        other = build_index([base,dict(copy,title="بحث کاربر:ب")])
+        self.assertEqual(len({r["_fingerprint"] for r in other}),2)

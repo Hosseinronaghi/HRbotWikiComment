@@ -200,7 +200,43 @@ def build_index(edits):
             row["review"] = True
         if title not in row["titles"]:
             row["titles"].append(title)
-    return sorted(groups.values(), key=lambda row: row["last"], reverse=True)
+    return consolidate_copies(sorted(groups.values(), key=lambda row: row["last"], reverse=True))
+
+
+def consolidate_copies(rows):
+    # Identical text on unrelated talk pages must not share a review decision.
+    by_text = defaultdict(list)
+    result = []
+    for row in rows:
+        digest = row.get("_fingerprint")
+        if digest:
+            by_text[digest].append(row)
+        else:
+            result.append(row)
+    for digest, items in by_text.items():
+        first = items[0]
+        if len(items) == 1:
+            result.append(first)
+            continue
+        roots = {archive_root(r["title"]) for r in items}
+        pages = {normalize(r["title"]) for r in items}
+        openings = [{d["opening"] for d in r["details"] if d.get("opening")} for r in items]
+        if (len(roots) == 1 and len(pages) == len(items) and len(openings[0]) == 1
+                and all(o == openings[0] for o in openings)
+                and any(archive_root(page) != page for page in pages)):
+            for copy in items[1:]:
+                first["first"] = min(first["first"], copy["first"])
+                first["details"].extend(copy["details"])
+                first["revisions"].extend(copy["revisions"])
+                first["titles"].extend(t for t in copy["titles"] if t not in first["titles"])
+            first.update(review=True, archive_copy=True)
+            result.append(first)
+        else:
+            for row in items:
+                row["_fingerprint"] = fingerprint(f"{digest}:{min(row['revisions'])}")
+                row["review"] = True
+                result.append(row)
+    return sorted(result, key=lambda row: row["last"], reverse=True)
 
 def local_sections(path):
     # A title alone does not establish that an archived thread is the same one.
