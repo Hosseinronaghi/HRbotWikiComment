@@ -6,6 +6,7 @@ import re
 from collections import defaultdict, Counter
 from pathlib import Path
 from bot import query
+from threads import role, metadata, location_key
 from review import classify_rows, review_sheet
 from storage import fingerprint
 from detection import clean as normalize, dates, discussion
@@ -172,6 +173,11 @@ def build_index(edits):
         row = groups[key]
         if edit.get("mismatch"):
             row["review"] = True
+        if edit.get("lead_text") and not section:
+            row["_excerpt"] = edit["lead_text"]
+            row["untitled"] = True
+        if edit.get("thread") and "_thread" not in row:
+            row["_thread"] = edit["thread"]
         if edit.get("excerpt") and "_excerpt" not in row:
             row["_excerpt"] = edit["excerpt"]
             row["_fingerprint"] = edit.get("fingerprint")
@@ -180,7 +186,7 @@ def build_index(edits):
         row["revisions"].append(rev)
         method = edit.get("resolution", "summary" if section else "unknown")
         row["details"].append(dict(revid=rev, method=method,
-                                   kind=edit.get("kind", method), renamed=edit.get("renamed"),
+                                   participation=role(edit.get("change"), edit), kind=edit.get("kind", method), renamed=edit.get("renamed"),
                                    before=edit.get("before"), after=edit.get("after"),
                                    has_headings=edit.get("has_headings"), enrichment=edit.get("enrichment"), candidates=edit.get("candidates", []),
                                    archive=archive, archive_method=edit.get("archive_method"),
@@ -212,6 +218,8 @@ def local_sections(path):
 def topic_index(rows, query_fn=query, path=DATABASE):
     inputs = []
     local = local_sections(path)
+    tracking = path.parent/"locations.json"
+    locations = json.loads(tracking.read_text(encoding="utf-8")) if tracking.exists() else {}
     for row in rows:
         section = row["section"]
         body = row.pop("_excerpt", "")
@@ -226,6 +234,19 @@ def topic_index(rows, query_fn=query, path=DATABASE):
                 row["topic_source"] = "title-and-minute"
                 row["possible_source"] = page
                 # A tentative match must not change the original thread's label.
+        row["thread"] = metadata(body, row["title"])
+        saved = row.pop("_thread", None)
+        if saved and saved.get("closure") == "closed":
+            row["thread"]["closure"] = "closed"
+        signed_key = location_key(body, row["thread"])
+        if signed_key and row["topic_source"] == "revision":
+            matches = [loc for loc in locations.get(signed_key, [])
+                       if archive_root(loc["page"]) == archive_root(row["title"])
+                       and loc["page"] != row["title"]]
+            if matches:
+                row["possible_locations"] = matches
+                row["review"] = True
+        row["thread"]["section_path"] = section.split(" / ") if section else []
         inputs.append(dict(title=section, wikitext=body, fingerprint=key))
     classify_rows(inputs, query_fn, path)
     for row, item in zip(rows, inputs):
@@ -283,14 +304,19 @@ def main():
     parser.add_argument("--refresh", action="store_true", help="Rebuild public history with --limit 0")
     parser.add_argument("--enrich", action="store_true", help="Also fetch opening messages for summary-only and older cached edits")
     parser.add_argument("--diagnose", action="store_true", help="Recheck legacy diffs within budget")
+    parser.add_argument("--local-history", action="store_true", help="Use stored contributions without refreshing")
     args = parser.parse_args()
+    if args.local_history and args.refresh:
+        parser.error("Cannot refresh local-only history")
     if args.refresh and args.limit:
         parser.error("--refresh requires --limit 0")
     if args.limit < 0 or args.resolve_budget < 0:
         parser.error("limit must be nonnegative")
     excluded = []
     print("در حال بررسی تاریخچهٔ مشارکت‌ها…", flush=True)
-    edits = history(contributions, args.limit, args.refresh)
+    edits = history((lambda limit: []) if args.local_history else contributions, args.limit, args.refresh)
+    if args.local_history and not edits:
+        parser.error("No local history")
     print(f"تعداد مشارکت‌ها برای بررسی: {len(edits)}", flush=True)
 
     def report_progress(number, budget):
@@ -303,12 +329,18 @@ def main():
     diagnostics = audit_index(edits, rows, excluded, out)
     compare_index(out, rows, excluded, args.limit)
     topics = topic_index(rows)
+    (out/"archive-locations.json").write_text(json.dumps([
+        dict(page=r["title"], section=r["section"], locations=r["possible_locations"], revisions=r["revisions"])
+        for r in rows if r.get("possible_locations")], ensure_ascii=False, indent=2), encoding="utf-8")
     export(rows, out)
     review_sheet(topics, out)
+    from dashboard import render
+    render(out, rows, index=True)
     (out/"topics.json").write_text(json.dumps(topics, ensure_ascii=False, indent=2), encoding="utf-8")
     (out/"excluded.json").write_text(json.dumps(excluded, ensure_ascii=False, indent=2), encoding="utf-8")
     stats = dict(diagnostics=diagnostics, total=len(edits), excluded=len(excluded), groups=len(rows),
                  review=sum(r["review"] for r in rows), unknown=sum(not r["section"] for r in rows),
+                 participation=Counter(d["participation"] for r in rows for d in r["details"]),
                  topic_review=sum(r["topic_review"] for r in rows),
                  enrichment=Counter(d["enrichment"] for r in rows for d in r["details"] if d.get("enrichment")),
                  topic_sources=Counter(r["topic_source"] for r in rows),

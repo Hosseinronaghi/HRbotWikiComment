@@ -8,11 +8,12 @@ import requests
 import mwparserfromhell
 from detection import AWARDS, evidence
 from review import classify_rows
+from threads import metadata, signatures
 
 API = "https://fa.wikipedia.org/w/api.php"
 SOURCE = "بحث کاربر:Hosseinronaghi"
 SESSION = requests.Session()
-SESSION.headers["User-Agent"] = "HRbotWikiComment/0.8.0 (https://fa.wikipedia.org/wiki/User:HRBot)"
+SESSION.headers["User-Agent"] = "HRbotWikiComment/0.9.0 (https://fa.wikipedia.org/wiki/User:HRBot)"
 
 def normalize(s):
     return re.sub(r"\s+", " ", s.replace("ي","ی").replace("ك","ک").replace("\u200c"," ")).strip()
@@ -23,6 +24,9 @@ def classify(title, body):
 
 def sections(text):
     code = mwparserfromhell.parse(text)
+    lead = str(code.get_sections(levels=[2], include_lead=True)[0])
+    if not lead.lstrip().startswith("==") and next(signatures(lead), None):
+        yield "", lead
     for section in code.get_sections(levels=[2], include_lead=False, include_headings=True):
         headings = section.filter_headings(recursive=False)
         if headings:
@@ -79,6 +83,11 @@ def collect(task, include_legacy=True):
                 else:
                     seen[key] = dict(row, origins=[origin], fingerprint=key)
     rows = classify_rows(list(seen.values()), query)
+    for row in rows:
+        row["thread"] = metadata(row["wikitext"], row["source"])
+        if not row["title"]:
+            row["review"] = True
+            row["evidence"]["reasons"].append("پیام بدون عنوان")
     return [r for r in rows if task != 4 or r["category"] == AWARDS]
 
 def main():

@@ -41,7 +41,7 @@ IGNORED = {"nowiki", "pre", "code", "syntaxhighlight", "source", "ref", "blockqu
 USER_LINK = re.compile(r"^(?:بحث کاربر|کاربر|user(?: talk)?|ویژه:مشارکت ها|special:contributions)\s*[:/]", re.I)
 
 
-def discussion(text):
+def discussion(text, keep_mentions=False):
     code = mwparserfromhell.parse(text)
     for node in list(code.nodes):
         if isinstance(node, mwparserfromhell.nodes.Heading):
@@ -49,8 +49,11 @@ def discussion(text):
     for node in code.filter_tags():
         if str(node.tag).lower() in IGNORED and code.contains(node):
             code.replace(node, " ")
+    suppressed = {"نقل قول", "نقل", "quote", "quotation"}
+    if not keep_mentions:
+        suppressed.update({"پینگ", "ping", "پاسخ به", "پب", "reply to", "re"})
     for node in code.filter_templates():
-        if clean(node.name).lower() in {"نقل قول", "نقل", "quote", "quotation", "پینگ", "ping", "پاسخ به"} and code.contains(node):
+        if clean(node.name).lower() in suppressed and code.contains(node):
             code.replace(node, " ")
     return code
 

@@ -58,7 +58,7 @@ def classify_rows(rows, query, path=DATABASE):
         labels = {key: label for key,label,_ in examples}
         docs = {key: doc for key,_,doc in examples}
         db.execute("CREATE TABLE IF NOT EXISTS topic_cache (key TEXT PRIMARY KEY, result TEXT)")
-        version = "0.8.0:" + fingerprint(json.dumps(aliases, sort_keys=True))
+        version = "0.9.0:" + fingerprint(json.dumps(aliases, sort_keys=True))
         for row in rows:
             key = row["fingerprint"]
             cache_key = version + fingerprint(json.dumps([row["title"], row["wikitext"]], ensure_ascii=False))
@@ -118,6 +118,10 @@ def apply_labels(file, rows, path=DATABASE):
             if key not in known or key in updates or label not in CATEGORIES + ["-"]:
                 raise ValueError(f"Invalid correction on line {reader.line_num}")
             updates[key] = label
+    return record_updates(updates, known, path)
+
+
+def record_updates(updates, known, path):
     with closing(connect(path)) as db, db:
         table(db)
         for key, label in updates.items():

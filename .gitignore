@@ -7,3 +7,5 @@ user-password.py
 
 /labels.csv
 /labels6.csv
+
+/labels-*.json

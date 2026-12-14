@@ -18,6 +18,9 @@ def audit_index(edits, rows, excluded, out):
     accounted.update(e["revid"] for e in excluded)
     if set(accounted) != set(source) or any(v != 1 for v in accounted.values()):
         raise ValueError("Missing or repeated revision in index and exclusions")
+    from batch import cached
+    from threads import role
+    changes_by_rev = cached()
     audits = []
     for item in excluded:
         rev = item["revid"]
@@ -42,7 +45,22 @@ def audit_index(edits, rows, excluded, out):
                 flags.append("time-match-only")
         if reason == "move" and not re.search(r"را (?:بدون برجای گذاشتن تغییرمسیر )?به .*?(?:منتقل کرد|تغییر ?نام داد)", summary):
             flags.append("weak-move-summary")
+        change = changes_by_rev.get(rev)
+        participation = role(change, edit)
+        verdict = "pending" if flags else "rule"
+        if change and flags:
+            verdict = "needs-review"
+            other = changes_by_rev.get(item.get("source_revision"))
+            if change.get("hidden") or (other and other.get("hidden")):
+                verdict = "hidden"
+            elif other and change["added_hash"] and change["added_hash"] == other["removed_hash"]:
+                verdict = "matching-transfer"
+            elif participation == "signed-contribution":
+                verdict = "possible-comment"
+            elif participation == "removal-or-empty":
+                verdict = "no-addition"
         audits.append(dict(item, summary=summary, flags=flags, timestamp=edit["timestamp"],
+                           participation=participation, verdict=verdict,
                            diff=f"https://fa.wikipedia.org/wiki/Special:Diff/{rev}"))
     unknown, changes = [], []
     for row in rows:
@@ -56,7 +74,8 @@ def audit_index(edits, rows, excluded, out):
     save(out, "unknown.json", unknown)
     save(out, "changes.json", changes)
     save(out, "excluded-audit.json", audits)
-    return dict(unknown_reasons=Counter(d["kind"] for d in unknown),
+    save(out, "recheck.json", [e for e in audits if e["flags"]])
+    return dict(recheck=Counter(e["verdict"] for e in audits if e["flags"]), unknown_reasons=Counter(d["kind"] for d in unknown),
                 excluded_review=sum(bool(e["flags"]) for e in audits),
                 accounted=len(accounted), renamed=sum(bool(d.get("renamed")) for d in changes))
 

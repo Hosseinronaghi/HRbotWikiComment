@@ -11,6 +11,7 @@ import re
 from bot import query
 from detection import clean, dates
 from storage import fingerprint
+from threads import participation, metadata
 
 def section_map(text):
     # Only actual top-level heading nodes can change the section path.
@@ -101,6 +102,9 @@ def inspect_pair(old, new):
         kind = "lead-and-section"
     result = dict(candidates=candidates, kind=kind, before=sorted(before), after=sorted(after))
     result["diagnosed"] = True
+    result["change"] = participation(added, removed)
+    if kind == "outside-heading" and result["change"]["signers"]:
+        result["lead_text"] = "\n".join(added)[:4000]
     changed = added + removed
     if changed and all(re.fullmatch(r"\*\s*(?:\[\[.+?\]\]\s*[>←]\s*\[\[.+?\]\]|[^@]+@[^@]+)", line)
                        and not dates(line) for line in changed):
@@ -126,6 +130,7 @@ def inspect_pair(old, new):
             paths, _ = section_map(text)
             lines = [line for path, line in zip(paths, text.splitlines()) if path == target]
             if lines:
+                result["thread"] = metadata("\n".join(lines[1:]))
                 result["fingerprint"] = fingerprint("\n".join(lines))
                 result["excerpt"] = "\n".join(lines[1:])[:4000]
                 stamps = dates("\n".join(lines[1:]))
@@ -146,10 +151,14 @@ def resolve(edits, path, budget=200, progress=None, enrich=False, diagnose=False
             hint = re.match(r"\s*/\*\s*([^*\s].*?)\s*\*/", edit.get("comment") or "")
             cached = db.execute("SELECT candidates FROM sections_v3 WHERE rev=?", (rev,)).fetchone()
             details = json.loads(cached[0]) if cached else None
+            if details and details.get("kind") == "hidden":
+                yield dict(item, resolution="summary" if hint else "unavailable", kind="hidden",
+                           change=details["change"])
+                continue
             if hint and not enrich and not details:
                 yield item
                 continue
-            legacy = details and not details.get("diagnosed")
+            legacy = details and "change" not in details
             needs_fetch = details is None or (enrich and "analyzed" not in details) or (diagnose and legacy)
             if needs_fetch and done >= budget:
                 if hint:
@@ -182,8 +191,8 @@ def resolve(edits, path, budget=200, progress=None, enrich=False, diagnose=False
             candidates = details["candidates"]
             details.setdefault("kind", reason(candidates))
             title = details.get("renamed", {}).get("current") or (candidates[0] if len(candidates) == 1 else "")
-            if hint and clean(hint[1]) not in (title, details.get("renamed", {}).get("previous")):
-                yield dict(item, resolution="summary", candidates=candidates, mismatch=True)
+            if hint and clean(hint[1]) not in (title, title.rsplit(" / ", 1)[-1], details.get("renamed", {}).get("previous")):
+                yield dict(item, resolution="summary", candidates=candidates, mismatch=True, change=details.get("change"))
                 continue
             yield dict(item, resolved_section=title, **details,
                        resolution="revision-pair" if title else "ambiguous")

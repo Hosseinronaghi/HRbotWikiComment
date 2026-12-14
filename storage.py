@@ -26,11 +26,13 @@ def connect(path=DATABASE):
 
 def snapshot(title, revision, loader, path=DATABASE):
     with closing(connect(path)) as db, db:
-        row = db.execute("SELECT data FROM pages WHERE title=? AND rev=?", (title, revision)).fetchone()
+        db.execute("CREATE TABLE IF NOT EXISTS lead_checked(title TEXT PRIMARY KEY, rev INTEGER)")
+        row = db.execute("SELECT data FROM pages JOIN lead_checked USING(title,rev) WHERE title=? AND rev=?", (title, revision)).fetchone()
         if row:
             return json.loads(row[0])
         actual, rows = loader(title)
         db.execute("REPLACE INTO pages VALUES (?,?,?)", (title, actual, json.dumps(rows, ensure_ascii=False)))
+        db.execute("REPLACE INTO lead_checked VALUES (?,?)", (title, actual))
         return rows
 
 
