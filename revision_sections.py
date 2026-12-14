@@ -28,7 +28,7 @@ def section_map(text):
 
 
 def section_changes(old, new):
-    a, b = old.splitlines(), new.splitlines()
+    a, b = old.split("\n"), new.split("\n")
     ah, ac = section_map(old)
     bh, bc = section_map(new)
     before, after = set(), set()
@@ -128,7 +128,7 @@ def inspect_pair(old, new):
         target = candidates[0]
         for text in (new, old):
             paths, _ = section_map(text)
-            lines = [line for path, line in zip(paths, text.splitlines()) if path == target]
+            lines = [line for path, line in zip(paths, text.split("\n")) if path == target]
             if lines:
                 result["thread"] = metadata("\n".join(lines[1:]))
                 result["fingerprint"] = fingerprint("\n".join(lines))

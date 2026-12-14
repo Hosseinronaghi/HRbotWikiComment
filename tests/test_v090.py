@@ -170,3 +170,12 @@ requests.Session.request = offline
                 self.assertTrue((out/name).is_file())
             data = json.loads((out/"task6/report.json").read_text(encoding="utf-8"))
             self.assertEqual(data["participation"], {"signed-contribution":1})
+
+
+class LineBoundaries(unittest.TestCase):
+    def test_unicode_separators_are_not_wiki_headings(self):
+        for sep in ("\u2028","\u2029","\x85","\v"):
+            old = "== الف ==\nیک"+sep+"دو\n== ب ==\nقدیم"
+            r = inspect_pair(old, old.replace("قدیم", "تازه"))
+            self.assertEqual(r["candidates"], ["ب"])
+            self.assertEqual(r["excerpt"], "تازه")
