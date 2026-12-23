@@ -191,3 +191,20 @@ def archive(wiki, out, skipped):
             home.append(f"* [[{dest}|صفحهٔ {n}]] ({count})")
     require(result, "No archives")
     return result + [change(wiki, 5, ARCHIVE_HOME, "\n".join(home))]
+
+
+def inventory(wiki):
+    pages, known = {}, {}
+    for title in wiki.pages(3, SOURCE.split(":",1)[1]+"/"):
+        if not numbered(title, SOURCE, TOPICS):
+            continue
+        _, cat, n = title.rsplit("/", 2)
+        before = wiki.read(title)
+        _, body, _ = parts(5, before["text"])
+        items = ENTRY.findall(body)
+        require(0 < len(items) <= 30 and len(items) == body.count("<!-- HRBot item ") == body.count("<!-- /HRBot item -->"), "Malformed archive "+title)
+        for key, text in items:
+            require(key == fingerprint(text) and key not in known, "Modified or duplicate archive item "+key)
+            known[key] = title
+        pages.setdefault(cat, {})[int(n)] = [before, body, len(items)]
+    return pages, known
