@@ -14,6 +14,13 @@ PROHIBIT = re.compile(r"\{\{\s*(?:nobots|bots|ربات‌ها|بدون ربات|
 UNSAFE = re.compile(r"~{3}|\{\{\s*(?:safe)?(?:subst|جا|جایگزین|نسخ)\s*:|<!--\s*HRBot", re.I)
 
 
+def unsafe(body):
+    if re.search(r"<!--\s*/?HRBot", body, re.I):
+        return True
+    active = re.sub(r"<nowiki\s*>.*?</nowiki\s*>", "", body, flags=re.I | re.S)
+    return bool(UNSAFE.search(active))
+
+
 def read(path):
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
@@ -67,7 +74,7 @@ def awards(wiki, out, skipped):
     for row in sources(read(out/"awards.json")):
         require(row["category"] == AWARDS, "Invalid award")
         body = row["wikitext"]
-        if row["review"] or UNSAFE.search(body) or KEEP.search(body):
+        if row["review"] or unsafe(body) or KEEP.search(body):
             skipped.append(row["fingerprint"])
             continue
         blocks.append(body + "\n<small>[[Special:PermanentLink/"+str(row["revision"])+"|منبع]]</small>")
@@ -150,7 +157,7 @@ def eligible(out, skipped):
             continue
         key = row["fingerprint"]
         cat = SNAPSHOT_TOPICS.get(key) if row["review"] else row["category"]
-        if not cat or not row["title"] or KEEP.search(row["wikitext"]) or UNSAFE.search(row["wikitext"]):
+        if not cat or not row["title"] or KEEP.search(row["wikitext"]) or unsafe(row["wikitext"]):
             skipped.append(key)
             continue
         require(cat in TOPICS, "Unknown topic")
