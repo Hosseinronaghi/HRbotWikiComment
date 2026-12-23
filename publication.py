@@ -73,3 +73,61 @@ def awards(wiki, out, skipped):
         blocks.append(body + "\n<small>[[Special:PermanentLink/"+str(row["revision"])+"|منبع]]</small>")
     require(blocks, "No eligible awards")
     return [change(wiki, 4, AWARD_PAGE, "\n\n".join(blocks))]
+
+
+BOARDS = set("کاربران|مقاله‌ها|فنی|مدیریتی|نظرخواهی‌ها|اجرایی|گوناگون|سیاست‌ها و رهنمودها|قهوه‌خانه|ویکی‌پروژه‌ها|انتخابات و دسترسی‌ها".split("|"))
+
+
+def index(wiki, out, skipped):
+    folder = out/"task6"
+    report = read(folder/"report.json")
+    rows = read(folder/"index.json")
+    excluded = read(folder/"excluded.json")
+    require(rows and len(rows) == report["groups"] and len(excluded) == report["excluded"], "Incomplete index")
+    require(not read(folder/"failed.json") and not any(report["methods"].get(k) for k in ("budget", "unavailable")), "Pending comparisons")
+    ids = [r["revid"] for r in excluded]
+    groups = {}
+    for r in rows:
+        cat = r["category"]
+        require(cat in BOARDS and r["revisions"], "Invalid group")
+        ids.extend(r["revisions"])
+        label = safe_label(r["title"]+" — "+(r["section"] or "بخش نامشخص"))
+        topic = safe_label(r["topic"])
+        diffs = "، ".join(f"[[Special:Diff/{i}|{i}]]" for i in r["revisions"])
+        flag = " (نیازمند بازبینی)" if r["review"] or r["topic_review"] else ""
+        dates = [r[k][:10] for k in ("first","last")]
+        require(all(re.fullmatch(r"\d{4}-\d\d-\d\d", s) for s in dates), "Invalid date")
+        line = f"* [[Special:PermanentLink/{r['revisions'][0]}|{label}]] — {topic}{flag} — {dates[0]} تا {dates[1]} — {diffs}"
+        groups.setdefault(cat, []).append(line)
+    require(all(type(i) is int and i > 0 for i in ids) and len(set(ids)) == len(ids) == report["total"], "Revision imbalance")
+    result = []
+    home = ["== نمایهٔ مشارکت در گفتگوها ==", "عنوان‌ها و موضوعات به‌صورت خودکار استخراج شده‌اند."]
+    for cat, lines in sorted(groups.items()):
+        home.append(f"=== {cat} ===")
+        for n, block in enumerate(paginate(lines, 100, f"== {cat} ==\n", 6), 1):
+            dest = f"{ROOT}/{cat}/{n}"
+            result.append(change(wiki, 6, dest, block))
+            home.append(f"* [[{dest}|صفحهٔ {n}]]")
+    active = {p["title"] for p in result}
+    for title in wiki.pages(2, ROOT.split(":",1)[1]+"/"):
+        if title not in active and numbered(title, ROOT, BOARDS):
+            before = wiki.read(title)
+            if "<!-- HRBot Task06 START -->" in before["text"]:
+                result.append(change(wiki, 6, title, f"[[{ROOT}|نمایهٔ به‌روز]]", before))
+    return result + [change(wiki, 6, ROOT, "\n".join(home))]
+
+
+def numbered(title, root, categories):
+    base, sep, n = title.rpartition("/")
+    return sep and re.fullmatch("[1-9][0-9]*", n) and base in {root+"/"+cat for cat in categories}
+
+
+def paginate(lines, count, header, task):
+    batch = []
+    for line in lines:
+        if batch and (len(batch) >= count or len(wrap(task, header+"\n".join(batch+[line])).encode()) > 100000):
+            yield header+"\n".join(batch)
+            batch = []
+        batch.append(line)
+    if batch:
+        yield header+"\n".join(batch)
