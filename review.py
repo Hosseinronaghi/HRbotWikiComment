@@ -50,6 +50,17 @@ def table(db):
         id TEXT PRIMARY KEY, label TEXT NOT NULL, document TEXT NOT NULL)""")
 
 
+# Only unchanged messages from the reviewed snapshot. Human labels win.
+SNAPSHOT_TOPICS = {
+    "4761958110e86733ed957c046b5cfcb70aace48f38caef67d9e0801f2fd9c780": "حذف و نظرخواهی",
+    "7ef2db6714d1d8f2ff739407a17ca114133f6203c6a27c845ab9be6f7af31a15": "حذف و نظرخواهی",
+    "e53b27477581cd94ca21c617d2df8c74a7f20897a1d0238413fd05471e275023": "موارد اجرایی",
+    "0609e9528c7ecfd6bf87cfea85aca544a1d04791e3ce4d9c29fae0b6ae1cffc9": "گوناگون",
+    "01c639b689f093022dea6075578ce9f213a5e1a7ac8eef0d0f9fcf6f478bc631": "پیام‌های دوستانه",
+    "34fc0307870de9219e41d3a3797ee8ce512266b16e6cf6b360c7097e0aeac9c3": "گوناگون"
+}
+
+
 def classify_rows(rows, query, path=DATABASE):
     aliases = lookup(rows, query, path)
     with closing(connect(path)) as db, db:
@@ -72,6 +83,9 @@ def classify_rows(rows, query, path=DATABASE):
             docs[key] = row["title"] + " " + signals["first"]
             row.update(category=category, review=check, evidence=signals, subtopic=signals["subtopic"],
                        predicted=category, predicted_confidence=signals["confidence"])
+            if check and key in SNAPSHOT_TOPICS and key not in labels:
+                row.update(category=SNAPSHOT_TOPICS[key], review=False, subtopic="تطبیق متن نمونه")
+                signals.update(snapshot_topic=SNAPSHOT_TOPICS[key])
             if key in labels:
                 row.update(category=labels[key], review=False, subtopic="بازبینی انسانی")
                 signals.update(confidence="manual", manual=labels[key])
