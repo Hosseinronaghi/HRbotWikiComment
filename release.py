@@ -89,3 +89,53 @@ def save_plan(root, plan):
     write(folder/"plan.json", data)
     write(folder/"preview.diff", "\n".join(diff))
     return key
+
+
+def scope(task, title):
+    if task == "move":
+        return title == SOURCE
+    if task == "4":
+        return title == AWARD_PAGE
+    if task == "5":
+        return title == ARCHIVE_HOME or numbered(title, SOURCE, TOPICS)
+    if task == "6":
+        return title == ROOT or numbered(title, ROOT, BOARDS)
+    return False
+
+
+def apply(wiki, root, key, task, limit=1):
+    require(re.fullmatch("[a-f0-9]{64}", key) and limit >= 0, "Invalid plan or limit")
+    folder = root/key
+    plan = read(folder/"plan.json")
+    require(digest(encoded(plan)) == key and plan["task"] == task and plan["version"] == "1.0.0", "Plan mismatch")
+    journal = folder/"journal.json"
+    done = read(journal) if journal.exists() else {}
+    count = 0
+    for p in plan["changes"]:
+        title, before, after = p["title"], p["before"], p["text"]
+        require(scope(task, title) and after.strip(), "Outside task scope")
+        live = wiki.read(title)
+        if live["text"] == after:
+            done[title] = live["rev"]
+            write(journal, encoded(done))
+            continue
+        require(title not in done and live == before, "Conflict, prepare again: "+title)
+        if limit and count >= limit:
+            break
+        if task == "move":
+            require(p.get("checks"), "Missing copy verification")
+            verify_copies(wiki, p["checks"])
+        else:
+            require(parts(task, after)[::2] == parts(task, live["text"])[::2], "Outside managed region")
+        write(folder/"pending.json", encoded(dict(title=title, base=before["rev"])))
+        label = {"4":"ثبت نشان‌ها", "5":"بایگانی موضوعی", "6":"نمایهٔ گفتگوها",
+                 "move":"انتقال گفتگوهای بایگانی‌شده به " + "، ".join("[["+t+"]]" for t in p.get("checks", {}))}
+        rev = wiki.edit(title, before, after, "ربات: "+label[task])
+        check = wiki.read(title)
+        require(check["rev"] == rev and check["text"] == after, "Check saved revision: "+title)
+        done[title] = rev
+        write(journal, encoded(done))
+        count += 1
+    if len(done) == len(plan["changes"]):
+        (folder/"pending.json").unlink(missing_ok=True)
+    return count, len(plan["changes"])-len(done)
