@@ -131,3 +131,63 @@ def paginate(lines, count, header, task):
         batch.append(line)
     if batch:
         yield header+"\n".join(batch)
+
+
+TOPICS = set(CATEGORIES) - {AWARDS}
+ARCHIVE_HOME = SOURCE + "/نمایهٔ موضوعی"
+ENTRY = re.compile(r"<!-- HRBot item ([a-f0-9]{64}) -->\n(.*?)\n<!-- /HRBot item -->", re.S)
+
+
+def entry(row):
+    body = row["wikitext"].strip()
+    return (f"<!-- HRBot item {row['fingerprint']} -->\n{body}\n<!-- /HRBot item -->"
+            f"\n<small>[[Special:PermanentLink/{row['revision']}|منبع]]</small>")
+
+
+def eligible(out, skipped):
+    for row in sources(read(out/"archive-plan.json")):
+        if row["status"] != "candidate":
+            continue
+        key = row["fingerprint"]
+        cat = SNAPSHOT_TOPICS.get(key) if row["review"] else row["category"]
+        if not cat or not row["title"] or KEEP.search(row["wikitext"]) or UNSAFE.search(row["wikitext"]):
+            skipped.append(key)
+            continue
+        require(cat in TOPICS, "Unknown topic")
+        yield cat, row
+
+
+def archive(wiki, out, skipped):
+    pages, known = inventory(wiki)
+    for cat, row in eligible(out, skipped):
+        key = row["fingerprint"]
+        if key in known:
+            continue
+        bucket = pages.setdefault(cat, {})
+        n = max(bucket, default=1)
+        block = entry(row)
+        while True:
+            title = f"{SOURCE}/{cat}/{n}"
+            if n not in bucket:
+                before = wiki.read(title)
+                require(not before["rev"], "New destination appeared, replan")
+                bucket[n] = [before, "", 0]
+            before, body, count = bucket[n]
+            left, _, right = parts(5, before["text"])
+            new = body+"\n\n"+block if body else block
+            if count < 30 and len((left+wrap(5,new)+right).encode()) <= 100000:
+                bucket[n] = [before, new, count+1]
+                break
+            if not body:
+                raise ValueError("Oversized section "+key)
+            n += 1
+    result = []
+    home = ["== نمایهٔ موضوعی گفتگوها =="]
+    for cat, bucket in sorted(pages.items()):
+        home.append(f"=== {cat} ===")
+        for n, (before, body, count) in sorted(bucket.items()):
+            dest = f"{SOURCE}/{cat}/{n}"
+            result.append(change(wiki, 5, dest, body, before))
+            home.append(f"* [[{dest}|صفحهٔ {n}]] ({count})")
+    require(result, "No archives")
+    return result + [change(wiki, 5, ARCHIVE_HOME, "\n".join(home))]
