@@ -14,7 +14,10 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--batch-size", type=int, default=12, choices=range(1,21))
     args = parser.parse_args()
+    from publish import snapshot, encoded, write
     out = Path("output/task6")
+    seal = out.parent/"complete.json"
+    seal.unlink(missing_ok=True)
 
     def run(*cmd):
         subprocess.run([sys.executable, str(Path(__file__).resolve().with_name(cmd[0])), *cmd[1:]], check=True)
@@ -34,6 +37,7 @@ def main():
     print("نسخه‌های دریافت‌نشده", len(failed))
     if failed:
         sys.exit(1)
+    write(seal, encoded(snapshot(out.parent)))
 
 
 if __name__ == "__main__":

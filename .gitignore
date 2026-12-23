@@ -9,3 +9,7 @@ user-password.py
 /labels6.csv
 
 /labels-*.json
+
+/report.zip
+/validation.zip
+.ipynb_checkpoints/

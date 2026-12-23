@@ -175,3 +175,22 @@ class Publication(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 w.login()
         self.assertIsNone(w.token)
+
+    def test_partial_refresh(self):
+        from publish import snapshot, live_plan
+        for path in ("task6/index","task6/report","task6/excluded","task6/failed"):
+            self.put(path,[])
+        self.put("complete",snapshot(self.out))
+        self.assertTrue(live_plan(self.w,self.out,"5",[])["changes"])
+        self.put("task6/index",[{}])
+        with self.assertRaises(ValueError):
+            live_plan(self.w,self.out,"5",[])
+
+    def test_stale_source(self):
+        from publish import snapshot, live_plan
+        for path in ("task6/index","task6/report","task6/excluded","task6/failed"):
+            self.put(path,[])
+        self.put("complete",snapshot(self.out))
+        self.w.db[SOURCE]["rev"] += 1
+        with self.assertRaises(ValueError):
+            live_plan(self.w,self.out,"4",[])

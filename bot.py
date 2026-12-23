@@ -13,7 +13,7 @@ from threads import metadata, signatures
 API = "https://fa.wikipedia.org/w/api.php"
 SOURCE = "بحث کاربر:Hosseinronaghi"
 SESSION = requests.Session()
-SESSION.headers["User-Agent"] = "HRbotWikiComment/0.9.0 (https://fa.wikipedia.org/wiki/User:HRBot)"
+SESSION.headers["User-Agent"] = "HRbotWikiComment/1.0.0 (https://fa.wikipedia.org/wiki/User:HRBot)"
 
 def normalize(s):
     return re.sub(r"\s+", " ", s.replace("ي","ی").replace("ك","ک").replace("\u200c"," ")).strip()
