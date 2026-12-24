@@ -40,10 +40,10 @@ def query(**params):
         raise RuntimeError(data["error"])
     return data
 
-def archives():
+def archives(owner="Hosseinronaghi"):
     continuation = {}
     while True:
-        data = query(list="allpages", apnamespace=3, apprefix="Hosseinronaghi/", aplimit=100, apfilterredir="nonredirects", **continuation)
+        data = query(list="allpages", apnamespace=3, apprefix=owner+"/", aplimit=100, apfilterredir="nonredirects", **continuation)
         for page in data["query"]["allpages"]:
             if re.search(r"بایگانی|آرشیو|archive", page["title"], re.I):
                 yield page["title"]
@@ -103,3 +103,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

@@ -1,5 +1,6 @@
 """Build publication plans without editing any page."""
 import gallery
+import discussion_layouts as layout
 import hashlib
 import json
 import re
@@ -102,28 +103,33 @@ def index(wiki, out, skipped):
         ids.extend(r["revisions"])
         label = safe_label(r["title"]+" — "+(r["section"] or "بخش نامشخص"))
         topic = safe_label(r["topic"])
-        diffs = "، ".join(f"[[Special:Diff/{i}|{i}]]" for i in r["revisions"])
-        flag = " (نیازمند بازبینی)" if r["review"] or r["topic_review"] else ""
+        diffs = "، ".join(f"[[Special:Diff/{i}|{layout.fa(i)}]]" for i in r["revisions"])
+        flag = ' <small style="background:#fff1cb;color:#674500;padding:2px 5px">نیازمند بازبینی</small>'  if r["review"] or r["topic_review"] else ""
         dates = [r[k][:10] for k in ("first","last")]
         require(all(re.fullmatch(r"\d{4}-\d\d-\d\d", s) for s in dates), "Invalid date")
-        line = f"* [[Special:PermanentLink/{r['revisions'][0]}|{label}]] — {topic}{flag} — {dates[0]} تا {dates[1]} — {diffs}"
+        period = " تا ".join(layout.fa(d) for d in dict.fromkeys(dates))
+        line = (f"|-\n| [[Special:PermanentLink/{r['revisions'][0]}|{label}]]<br><small>{topic}</small>{flag}"
+                f'\n| <bdi>{period}</bdi>\n| {diffs}')
         groups.setdefault(cat, []).append(line)
     require(all(type(i) is int and i > 0 for i in ids) and len(set(ids)) == len(ids) == report["total"], "Revision imbalance")
     result = []
-    home = ["== نمایهٔ مشارکت در گفتگوها ==", "عنوان‌ها و موضوعات به‌صورت خودکار استخراج شده‌اند."]
+    totals = {}
     for cat, lines in sorted(groups.items()):
-        home.append(f"=== {cat} ===")
-        for n, block in enumerate(paginate(lines, 100, f"== {cat} ==\n", 6), 1):
+        blocks = list(paginate(lines, 100, "", 6))
+        nums = list(range(1,len(blocks)+1))
+        totals[cat] = {}
+        for n, block in enumerate(blocks, 1):
+            totals[cat][n] = block.count("|-\n")
             dest = f"{ROOT}/{cat}/{n}"
-            result.append(change(wiki, 6, dest, block))
-            home.append(f"* [[{dest}|صفحهٔ {n}]]")
+            result.append(change(wiki, 6, dest, layout.index_page(ROOT,cat,n,nums,block)))
+    home = layout.overview(layout.INDEX,totals,ROOT,len(ids)-len(excluded))
     active = {p["title"] for p in result}
     for title in wiki.pages(2, ROOT.split(":",1)[1]+"/"):
         if title not in active and numbered(title, ROOT, BOARDS):
             before = wiki.read(title)
             if "<!-- HRBot Task06 START -->" in before["text"]:
                 result.append(change(wiki, 6, title, f"[[{ROOT}|نمایهٔ به‌روز]]", before))
-    return result + [change(wiki, 6, ROOT, "\n".join(home))]
+    return result + [change(wiki, 6, ROOT, home)]
 
 
 def numbered(title, root, categories):
@@ -134,7 +140,7 @@ def numbered(title, root, categories):
 def paginate(lines, count, header, task):
     batch = []
     for line in lines:
-        if batch and (len(batch) >= count or len(wrap(task, header+"\n".join(batch+[line])).encode()) > 100000):
+        if batch and (len(batch) >= count or len(wrap(task, header+"\n".join(batch+[line])).encode()) > 98000):
             yield header+"\n".join(batch)
             batch = []
         batch.append(line)
@@ -184,22 +190,24 @@ def archive(wiki, out, skipped):
             before, body, count = bucket[n]
             left, _, right = parts(5, before["text"])
             new = body+"\n\n"+block if body else block
-            if count < 30 and len((left+wrap(5,new)+right).encode()) <= 100000:
+            if count < 30 and len((left+wrap(5,new)+right).encode()) <= 98000:
                 bucket[n] = [before, new, count+1]
                 break
             if not body:
                 raise ValueError("Oversized section "+key)
             n += 1
     result = []
-    home = ["== نمایهٔ موضوعی گفتگوها =="]
+    totals = {}
     for cat, bucket in sorted(pages.items()):
-        home.append(f"=== {cat} ===")
+        totals[cat] = {}
         for n, (before, body, count) in sorted(bucket.items()):
             dest = f"{SOURCE}/{cat}/{n}"
-            result.append(change(wiki, 5, dest, body, before))
-            home.append(f"* [[{dest}|صفحهٔ {n}]] ({count})")
+            decorated = layout.archive_page(ARCHIVE_HOME,SOURCE,cat,n,sorted(bucket),body,count)
+            result.append(change(wiki, 5, dest, decorated, before))
+            totals[cat][n] = count
+    home = layout.overview(layout.ARCHIVE,totals,SOURCE)
     require(result, "No archives")
-    return result + [change(wiki, 5, ARCHIVE_HOME, "\n".join(home))]
+    return result + [change(wiki, 5, ARCHIVE_HOME, home)]
 
 
 def inventory(wiki):
@@ -210,6 +218,7 @@ def inventory(wiki):
         _, cat, n = title.rsplit("/", 2)
         before = wiki.read(title)
         _, body, _ = parts(5, before["text"])
+        body = layout.records(body)
         items = ENTRY.findall(body)
         require(0 < len(items) <= 30 and len(items) == body.count("<!-- HRBot item ") == body.count("<!-- /HRBot item -->"), "Malformed archive "+title)
         for key, text in items:

@@ -34,7 +34,7 @@ def stats(value, label):
             f'<div style="color:#52657a;font-size:92%">{label}</div></div>')
 
 
-def render(rows):
+def render(rows, owner="Hosseinronaghi"):
     by_year = defaultdict(list)
     authors = set()
     for row in rows:
@@ -42,7 +42,7 @@ def render(rows):
         stamps = dates(meta.get("stamp") or "")
         when = stamps[0] if stamps else None
         name = meta.get("author")
-        if name and name.casefold() != "hosseinronaghi":
+        if name and name.casefold() != owner.casefold():
             authors.add(name)
         by_year[when.year if when else 0].append((when, row))
     years = sorted(by_year, reverse=True)
@@ -83,6 +83,6 @@ def render(rows):
         chunks.append('</div></div>')
     chunks.extend([
         '<div style="background:#f6f8fa;color:#37485b;text-align:center;border-radius:12px;padding:14px">',
-        '[[کاربر:Hosseinronaghi|صفحهٔ کاربری]]　·　[[بحث کاربر:Hosseinronaghi|صفحهٔ بحث]]　·　[[Special:Contributions/Hosseinronaghi|مشارکت‌ها]]　·　[[#hr-awards|بالای صفحه]]',
+        f'[[کاربر:{owner}|صفحهٔ کاربری]]　·　[[بحث کاربر:{owner}|صفحهٔ بحث]]　·　[[Special:Contributions/{owner}|مشارکت‌ها]]　·　[[#hr-awards|بالای صفحه]]',
         '</div></div>'])
     return "\n".join(chunks)
