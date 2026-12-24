@@ -1,4 +1,5 @@
 """Build publication plans without editing any page."""
+import gallery
 import hashlib
 import json
 import re
@@ -77,9 +78,10 @@ def awards(wiki, out, skipped):
         if row["review"] or unsafe(body) or KEEP.search(body):
             skipped.append(row["fingerprint"])
             continue
-        blocks.append(body + "\n<small>[[Special:PermanentLink/"+str(row["revision"])+"|منبع]]</small>")
+        blocks.append(row)
     require(blocks, "No eligible awards")
-    return [change(wiki, 4, AWARD_PAGE, "\n\n".join(blocks))]
+    return [change(wiki, 4, AWARD_PAGE, gallery.render(blocks))]
+
 
 
 BOARDS = set("کاربران|مقاله‌ها|فنی|مدیریتی|نظرخواهی‌ها|اجرایی|گوناگون|سیاست‌ها و رهنمودها|قهوه‌خانه|ویکی‌پروژه‌ها|انتخابات و دسترسی‌ها".split("|"))
@@ -215,3 +217,4 @@ def inventory(wiki):
             known[key] = title
         pages.setdefault(cat, {})[int(n)] = [before, body, len(items)]
     return pages, known
+

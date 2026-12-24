@@ -13,6 +13,7 @@ from getpass import getpass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import gallery
 import requests
 from bot import collect
 from publication import AWARD_PAGE, parts, require
@@ -29,6 +30,8 @@ def bodies(text):
     body = parts(4, text)[1]
     if not body:
         return Counter()
+    if body.startswith(gallery.VERSION):
+        return gallery.originals(body)
     items = LINK.split(body)
     require(items.pop() == "" and all(s.strip() for s in items), "Unrecognized award layout")
     return Counter(s.strip() for s in items)
@@ -45,7 +48,7 @@ def cycle(wiki, root, publish=False):
     require(page["title"] == AWARD_PAGE, "Invalid destination")
     before = bodies(page["before"]["text"])
     after = bodies(page["text"])
-    if before == after:
+    if before == after and parts(4, page["before"]["text"])[1].startswith(gallery.VERSION):
         return "بدون نشان تازه"
     key = save_plan(root, plan)
     require(not (before-after), "Previous award changed or missing. Review "+key)
