@@ -49,3 +49,26 @@ class LayoutTests(TestCase):
             self.assertEqual(page.count(MARKER),1)
             self.assertIn("border-top:4px solid #edca84",page)
         self.assertEqual(stored(pages[0])[card["fingerprint"]]["wikitext"],card["wikitext"])
+
+    def test_existing_talk_navigation(self):
+        from discussion_layouts import talk_header
+        from publication import ROOT, AWARD_PAGE, ARCHIVE_HOME
+        args = (AWARD_PAGE, ARCHIVE_HOME, ROOT)
+        message = "== گفتگوها ==\n[[کاربر:Hosseinronaghi/گفتگوها|گفتگوها]]"
+        current = talk_header(message, *args)
+        self.assertIn(f"[[{ROOT}|مشارکت در گفتگوها]]",current)
+        old = current.replace("|مشارکت در گفتگوها]]","|گفتگوها]]",1)
+        self.assertEqual(talk_header(old,*args),current)
+        self.assertTrue(current.endswith(message))
+        self.assertEqual(talk_header(current,*args),current)
+        with self.assertRaises(ValueError):
+            talk_header(old.replace("نمایهٔ موضوعی","دستی",1),*args)
+        self.assertIn(">مشارکت در گفتگوها</div>",overview(INDEX,{"فنی":{1:8}},ROOT,9))
+
+    def test_index_guides(self):
+        from discussion_layouts import ARCHIVE
+        for theme, guide in [(ARCHIVE, "متن کامل پیام‌های"), (INDEX, "تفاوت آن با نسخهٔ قبلی")]:
+            page = overview(theme, {"فنی":{1:5,2:2}}, "home")
+            self.assertLess(page.index(theme[2]),page.index(guide))
+            self.assertLess(page.index(guide),page.index("mw-collapsible"))
+            self.assertIn('class="mw-collapsible-content"><div style="display:flex;',page)

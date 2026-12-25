@@ -153,11 +153,11 @@ def apply(wiki, root, key, task, limit=1):
         else:
             require(parts(task, after)[::2] == parts(task, live["text"])[::2], "Outside managed region")
         write(folder/"pending.json", encoded(dict(title=title, base=before["rev"])))
-        label = {"4":"ثبت نشان‌ها", "5":"بایگانی موضوعی", "6":"نمایهٔ گفتگوها",
+        label = {"4":"ثبت نشان‌ها", "5":"بایگانی موضوعی", "6":"مشارکت در گفتگوها",
                  "move":"انتقال گفتگوهای بایگانی‌شده به " + "، ".join("[["+t+"]]" for t in p.get("checks", {}))}
         label["organize"] = ("سامان‌دهی صفحهٔ بحث و انتقال بخش‌های تأییدشده به "
                             f"[[{AWARD_PAGE}]] و [[{ARCHIVE_HOME}]]" if p.get("checks")
-                            else "افزودن پیوندهای نشان‌ها، نمایهٔ موضوعی و گفتگوها")
+                            else "به‌روزرسانی پیوندهای نشان‌ها، نمایهٔ موضوعی و مشارکت در گفتگوها")
         if task in ("move","organize") and hasattr(wiki, "edit_verified"):
             rev = wiki.edit_verified(title, before, after, "ربات: "+label[task],
                                      lambda: verify_copies(wiki, p["checks"]))
