@@ -17,7 +17,8 @@ class LayoutTests(TestCase):
 
     def test_index(self):
         text = overview(INDEX,{"فنی":{1:100,2:2}},"root",110)
-        self.assertIn("۱۰۲ گروه",text)
+        self.assertIn("۱۰۲</div>",text)
+        self.assertIn("گروه گفتگو</div>",text)
         self.assertIn("root/فنی/2",text)
         self.assertIn("صفحهٔ قبل",index_page("root","فنی",2,[1,2],"|-"))
 
@@ -36,3 +37,15 @@ class LayoutTests(TestCase):
         self.assertIn("کاربر:Example",result["text"])
         self.assertFalse(classify.call_args.args[2].exists())
         analyze.assert_called_once_with("بحث کاربر:Example")
+
+    def test_shared_header(self):
+        from page_header import MARKER
+        from gallery import render, stored
+        from discussion_layouts import ARCHIVE
+        card = row()
+        pages = [render([card]), overview(ARCHIVE,{"فنی":{1:5}},"home"),
+                 overview(INDEX,{"فنی":{1:100}},"home",110)]
+        for page in pages:
+            self.assertEqual(page.count(MARKER),1)
+            self.assertIn("border-top:4px solid #edca84",page)
+        self.assertEqual(stored(pages[0])[card["fingerprint"]]["wikitext"],card["wikitext"])

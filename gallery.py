@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 import re
 
 from detection import dates
+from page_header import fa, masthead, MARKER
 from storage import fingerprint
 from threads import metadata
 
@@ -15,10 +16,6 @@ GOLD = "#edca84"
 LINE = "#d7dfe6"
 
 
-def fa(number):
-    return str(number).translate(str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹"))
-
-
 def originals(body):
     matches = ITEM.findall(body)
     if (not matches or len(matches) != body.count("<!-- HRBot award ") or
@@ -26,12 +23,6 @@ def originals(body):
             any(fingerprint(msg) != key for key, msg in matches)):
         raise ValueError("Gallery changed. Check award sections before publishing.")
     return Counter(msg.strip() for _, msg in matches)
-
-
-def stats(value, label):
-    return (f'<div style="flex:1 1 7em;text-align:center;padding:12px 4px;">'
-            f'<div style="font-size:165%;font-weight:bold;line-height:1.4;color:{INK}">{fa(value)}</div>'
-            f'<div style="color:#52657a;font-size:92%">{label}</div></div>')
 
 
 def render(rows, owner="Hosseinronaghi"):
@@ -49,15 +40,10 @@ def render(rows, owner="Hosseinronaghi"):
     links = " &nbsp; · &nbsp; ".join(
         f'[[#hr-year-{y}|{fa(y) if y else "بدون تاریخ"}]]' for y in years)
     chunks = [VERSION, "__NOTOC__",
-              '<div id="hr-awards" dir="rtl" style="max-width:980px;margin:1em auto;text-align:right;">',
-              f'<div style="background:{INK};color:#fff;border-radius:18px 18px 0 0;border-top:4px solid {GOLD};padding:26px 15px;text-align:center;">',
-              f'<div style="color:{GOLD};font-size:145%">✦　★　✦</div>',
-              '<div style="font-weight:bold;font-size:195%;line-height:1.8">نشان‌های دوستان</div>',
-              '<div style="color:#e4edf5">از دوستانی که با این نشان‌ها و پیام‌ها دلگرمم کرده‌اند، سپاسگزارم.</div>',
-              '</div>',
-              f'<div style="display:flex;flex-wrap:wrap;background:#f6f8fa;border:1px solid {LINE};border-radius:0 0 18px 18px">',
-              stats(len(rows),"نشان"), stats(len(authors),"اهداکنندهٔ شناسایی‌شده"),
-              stats(sum(bool(y) for y in years),"سال دریافت نشان"), '</div>',
+              '<div id="hr-awards" dir="rtl">',
+              masthead("نشان‌های دوستان", [(len(rows),"نشان"), (len(authors),"اهداکنندهٔ شناسایی‌شده"),
+                                          (sum(bool(y) for y in years),"سال دریافت نشان")]),
+              '<div style="text-align:center">از دوستانی که با این نشان‌ها و پیام‌ها دلگرمم کرده‌اند، سپاسگزارم.</div>',
               '<div style="text-align:center;padding:16px 4px">'+links+'</div>']
     for pos, year in enumerate(years):
         group = by_year[year]

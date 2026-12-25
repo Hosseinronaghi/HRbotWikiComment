@@ -1,5 +1,5 @@
 """Responsive, skin-aware archive pages. Never restyle stored record text."""
-from gallery import fa
+from page_header import fa, masthead
 
 ARCHIVE = ("#14665e", "#98e4d1", "بایگانی موضوعی گفتگوها")
 INDEX = ("#29466c", "#b2d6fc", "نمایهٔ مشارکت در گفتگوها")
@@ -24,10 +24,10 @@ def overview(theme, groups, root, edits=None):
     total = sum(sum(counts.values()) for counts in groups.values())
     pages = sum(map(len, groups.values()))
     noun = "گفتگو" if theme == ARCHIVE else "گروه گفتگو"
-    stats = [f"{fa(total)} {noun}", f"{fa(len(groups))} دسته", f"{fa(pages)} صفحه"]
+    stats = [(total, noun), (len(groups),"دسته"), (pages,"صفحه")]
     if edits is not None:
-        stats.append(f"{fa(edits)} ویرایش")
-    out = ["__NOTOC__", banner(theme, theme[2], "　·　".join(stats)),
+        stats.append((edits,"ویرایش"))
+    out = ["__NOTOC__", masthead(theme[2], stats),
            '<div dir="rtl" style="display:flex;flex-wrap:wrap;gap:1em;margin:1em 0">']
     for cat, counts in sorted(groups.items(), key=lambda pair: (-sum(pair[1].values()),pair[0])):
         dest = f"{root}/{cat}"

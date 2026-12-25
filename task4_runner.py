@@ -48,7 +48,7 @@ def cycle(wiki, root, publish=False):
     require(page["title"] == AWARD_PAGE, "Invalid destination")
     before = bodies(page["before"]["text"])
     after = bodies(page["text"])
-    if before == after and parts(4, page["before"]["text"])[1].startswith(gallery.VERSION):
+    if before == after and gallery.MARKER in parts(4, page["before"]["text"])[1]:
         return "بدون نشان تازه"
     key = save_plan(root, plan)
     require(not (before-after), "Previous award changed or missing. Review "+key)
