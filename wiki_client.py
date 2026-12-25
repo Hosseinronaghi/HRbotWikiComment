@@ -11,6 +11,7 @@ class Wiki:
         self.session = requests.Session()
         self.session.headers["User-Agent"] = "HRbotWikiComment/1.0.0 (https://fa.wikipedia.org/wiki/User:HRBot)"
         self.token = None
+        self.rights = set()
 
     def call(self, action="query", **params):
         args = dict(action=action, format="json", formatversion=2, maxlag=5, **params)
@@ -23,7 +24,10 @@ class Wiki:
             raise RuntimeError("HTTP " + str(res.status_code))
         data = res.json()
         if "error" in data or "warnings" in data:
-            raise RuntimeError(data.get("error", {}).get("code", "API warning"))
+            code = data.get("error", {}).get("code", "API warning")
+            if action == "edit":
+                raise RuntimeError(f"{code} on {params.get('title', '?')}")
+            raise RuntimeError(code)
         return data
 
     def login(self):
@@ -38,6 +42,7 @@ class Wiki:
         q = self.call(meta="userinfo|tokens", uiprop="rights", type="csrf")["query"]
         if q["userinfo"]["name"] != "HRBot" or "edit" not in q["userinfo"]["rights"]:
             raise RuntimeError("Wrong account or missing edit right")
+        self.rights = set(q["userinfo"]["rights"])
         self.token = q["tokens"]["csrftoken"]
 
     def pages(self, namespace, prefix):

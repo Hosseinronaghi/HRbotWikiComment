@@ -61,3 +61,29 @@ class CycleTests(TestCase):
             self.assertGreater(nxt, first+delta)
             self.assertLessEqual(nxt, first+delta+172800)
             self.assertEqual((nxt-first)%172800, 0)
+
+    def test_required_creation_rights(self):
+        new = [dict(title="Example", before=dict(rev=0))]
+        for task, right in (("4","createpage"),("5","createtalk"),("6","createpage")):
+            with self.assertRaisesRegex(PermissionError, right):
+                tc.check_creation({"edit"}, task, new)
+            tc.check_creation({right}, task, new)
+            tc.check_creation({"edit"}, task, [dict(before=dict(rev=1))])
+
+    def test_retry_keeps_original_slot(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        first = 1798230420
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root/"first-slot").write_text(str(first))
+            for phase in ["FAILED","COMPLETE","RUNNING"]:
+                (root/"cycle-status.txt").write_text(f"{first} {phase} RuntimeError")
+                if phase == "FAILED":
+                    self.assertEqual(tc.retry_slot(root, first+86400, -1), first)
+                else:
+                    with self.assertRaises(ValueError):
+                        tc.retry_slot(root, first+86400, -1)
+                for now, last in [(first+172800,-1), (first+1,first//86400)]:
+                    with self.assertRaises(ValueError):
+                        tc.retry_slot(root, now, last)

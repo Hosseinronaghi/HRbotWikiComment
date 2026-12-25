@@ -22,12 +22,31 @@ def due(day, anchor, last):
     return day >= anchor and (day-anchor) % 2 == 0 and day > last
 
 
+def retry_slot(root, now, last):
+    first = int((root/"first-slot").read_text())
+    recorded, phase, *_ = (root/"cycle-status.txt").read_text().split()
+    slot = int(recorded)
+    require(phase == "FAILED" and slot >= first and (slot-first) % 172800 == 0
+            and slot//86400 > last and slot <= now < slot+172800,
+            "No current failed slot to retry")
+    return slot
+
+
+def check_creation(rights, task, changes):
+    right = "createtalk" if task == "5" else "createpage"
+    for page in changes:
+        if not page["before"]["rev"] and right not in rights:
+            raise PermissionError(f"Task {task} requires {right} for {page['title']}. "
+                                  "Check HRBot BotPassword grant createeditmovepage.")
+
+
 def cycle(wiki, publish):
     sealed = read(OUT/"complete.json")
     plans = {}
     report = dict(tasks={}, awards=0, discussions=0, items=[])
     for task in "456":
         plan = live_plan(wiki, OUT, task, [])
+        check_creation(wiki.rights, task, plan["changes"])
         if task == "4":
             for page in plan["changes"]:
                 require(not (bodies(page["before"]["text"]) - bodies(page["text"])),
@@ -76,10 +95,13 @@ def cycle(wiki, publish):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--first-slot", type=int)
+    parser.add_argument("--retry-failed", action="store_true")
     parser.add_argument("--anchor", type=int, help="First UTC day since Unix epoch")
     parser.add_argument("--publish-and-move", action="store_true")
     args = parser.parse_args()
-    if args.publish_and_move and args.anchor is None:
+    if args.retry_failed and not args.publish_and_move:
+        parser.error("Retry requires --publish-and-move")
+    if args.publish_and_move and args.anchor is None and not args.retry_failed:
         parser.error("Provide --anchor for live runs")
     os.umask(0o077)
     os.chdir(Path(__file__).resolve().parent)
@@ -92,15 +114,21 @@ def main():
         print(now.isoformat(), flush=True)
         if args.publish_and_move:
             last = int(state.read_text()) if state.exists() else -1
-            if not due(day, args.anchor, last):
-                print("Waiting for next 48-hour cycle")
-                return
-            slot = day*86400 + (args.first_slot or int(now.timestamp())) % 86400
+            if args.retry_failed:
+                slot = retry_slot(ROOT, int(now.timestamp()), last)
+                day = slot // 86400
+            else:
+                if not due(day, args.anchor, last):
+                    print("Waiting for next 48-hour cycle")
+                    return
+                slot = day*86400 + (args.first_slot or int(now.timestamp())) % 86400
             progress = ROOT/"cycle-status.txt"
             write(progress, f"{slot} RUNNING {now.isoformat()}")
         try:
             wiki = Wiki()
             wiki.login()
+            print("HRBot rights:", " ".join(f"{r}={r in wiki.rights}"
+                  for r in ("edit", "createtalk", "createpage")), flush=True)
             subprocess.run([sys.executable, "-u", "run_all.py"], check=True)
             report = cycle(wiki, args.publish_and_move)
             if args.publish_and_move:
