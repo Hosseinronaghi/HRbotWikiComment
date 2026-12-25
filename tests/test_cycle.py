@@ -28,15 +28,23 @@ class CycleTests(TestCase):
                 raise ValueError("interrupted")
             return 1, 0
         plan = dict(changes=[],skipped=[])
+        move = dict(changes=[dict(text="after", checks={tc.AWARD_PAGE: {"k":"msg"}})])
+        wiki = Mock()
+        wiki.read.return_value = dict(text="after", rev=999)
         row = dict(category="test",title="test",fingerprint="k")
         with patch.multiple(tc, read=Mock(return_value={}), snapshot=Mock(return_value={}),
-                            live_plan=Mock(return_value=plan),save_plan=Mock(return_value="test"),
+                            verify_copies=Mock(), live_plan=Mock(side_effect=[plan,plan,plan,move]),save_plan=Mock(return_value="test"),
                             select=Mock(return_value=[row]),apply=edit), patch("builtins.print"):
             if fail:
                 with self.assertRaisesRegex(ValueError, "interrupted"):
-                    tc.cycle(None, publish)
+                    tc.cycle(wiki, publish)
             else:
-                tc.cycle(None, publish)
+                report = tc.cycle(wiki, publish)
+                if publish:
+                    self.assertEqual(report["revision"], 999)
+                    self.assertEqual(report["awards"], 1)
+                    self.assertEqual(report["discussions"], 0)
+                    self.assertEqual(report["items"][0]["destination"],tc.AWARD_PAGE)
         return done
 
     def test_order(self):
@@ -44,3 +52,12 @@ class CycleTests(TestCase):
         self.assertEqual(self.simulate(True), ["4","5","6","move"])
         for i, task in enumerate("456"):
             self.assertEqual(self.simulate(True, task),list("456"[:i+1]))
+
+    def test_schedule(self):
+        from cycle_status import next_slot
+        first = 1798229340
+        for delta in (-1, 0, 1, 86400, 172799, 172800, 345601):
+            nxt = next_slot(first, first+delta)
+            self.assertGreater(nxt, first+delta)
+            self.assertLessEqual(nxt, first+delta+172800)
+            self.assertEqual((nxt-first)%172800, 0)

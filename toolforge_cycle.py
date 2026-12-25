@@ -1,5 +1,8 @@
 """One locked UTC cycle for tasks 4, 5 and 6, then verified source cleanup."""
 import argparse
+from urllib.parse import quote
+from publication import AWARD_PAGE, SOURCE
+from release import encoded, verify_copies
 from datetime import datetime, timezone
 import fcntl
 import os
@@ -22,6 +25,7 @@ def due(day, anchor, last):
 def cycle(wiki, publish):
     sealed = read(OUT/"complete.json")
     plans = {}
+    report = dict(tasks={}, awards=0, discussions=0, items=[])
     for task in "456":
         plan = live_plan(wiki, OUT, task, [])
         if task == "4":
@@ -32,6 +36,7 @@ def cycle(wiki, publish):
         print("Task", task, "changes", len(plan["changes"]), "skipped",
               len(plan["skipped"]), ROOT/key/"preview.diff", flush=True)
         plans[task] = key
+        report["tasks"][task] = dict(plan=key, skipped=len(plan["skipped"]))
     candidates = list(select(OUT, awards=True, discussions=True))
     print("Source candidates:", len(candidates), flush=True)
     for row in candidates:
@@ -44,6 +49,7 @@ def cycle(wiki, publish):
         changed, pending = apply(wiki, ROOT, key, task, 0)
         print("Task", task, "edits", changed, "pending", pending, flush=True)
         require(pending == 0, "Incomplete publication")
+        report["tasks"][task].update(edits=changed, pending=pending)
     if candidates:
         plan = live_plan(wiki, OUT, "move", [r["fingerprint"] for r in candidates])
         require(snapshot(OUT) == sealed, "Snapshot changed before removal")
@@ -52,10 +58,24 @@ def cycle(wiki, publish):
         changed, pending = apply(wiki, ROOT, key, "move")
         require(pending == 0, "Incomplete transfer")
         print("Source edits:", changed, flush=True)
+        page, = plan["changes"]
+        source = wiki.read(SOURCE)
+        require(source["text"] == page["text"], "Source changed after transfer")
+        verify_copies(wiki, page["checks"])
+        report["revision"] = source["rev"]
+        titles = {r["fingerprint"]: r["title"] for r in candidates}
+        for dest, copies in page["checks"].items():
+            report["awards" if dest == AWARD_PAGE else "discussions"] += len(copies)
+            for fingerprint in copies:
+                report["items"].append(dict(title=titles[fingerprint], destination=dest,
+                    url="https://fa.wikipedia.org/wiki/"+quote(dest.replace(" ", "_"), safe="/:")))
+        require(len(report["items"]) == len(candidates), "Incomplete transfer report")
+    return report
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--first-slot", type=int)
     parser.add_argument("--anchor", type=int, help="First UTC day since Unix epoch")
     parser.add_argument("--publish-and-move", action="store_true")
     args = parser.parse_args()
@@ -75,13 +95,24 @@ def main():
             if not due(day, args.anchor, last):
                 print("Waiting for next 48-hour cycle")
                 return
-        wiki = Wiki()
-        wiki.login()
-        subprocess.run([sys.executable, "-u", "run_all.py"], check=True)
-        cycle(wiki, args.publish_and_move)
-        if args.publish_and_move:
-            write(state, str(day))
-            print("CYCLE COMPLETE", flush=True)
+            slot = day*86400 + (args.first_slot or int(now.timestamp())) % 86400
+            progress = ROOT/"cycle-status.txt"
+            write(progress, f"{slot} RUNNING {now.isoformat()}")
+        try:
+            wiki = Wiki()
+            wiki.login()
+            subprocess.run([sys.executable, "-u", "run_all.py"], check=True)
+            report = cycle(wiki, args.publish_and_move)
+            if args.publish_and_move:
+                report.update(slot=slot, start=now.isoformat(), end=datetime.now(timezone.utc).isoformat())
+                write(ROOT/"cycle-success.json", encoded(report))
+                write(state, str(day))
+                write(progress, f"{slot} COMPLETE")
+                print("CYCLE COMPLETE", flush=True)
+        except Exception as error:
+            if args.publish_and_move:
+                write(progress, f"{slot} FAILED {type(error).__name__}")
+            raise
 
 
 if __name__ == "__main__":

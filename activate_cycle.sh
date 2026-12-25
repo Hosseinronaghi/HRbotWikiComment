@@ -34,8 +34,9 @@ anchor=$((first / 86400))
 schedule="$((first / 60 % 60)) $((first / 3600 % 24)) * * *"
 toolforge jobs run hrbot-cycle --image python3.11 --mount all --filelog \
     --schedule "$schedule" --timeout 14400 --emails onfailure \
-    --command "HRbotWikiComment/.venv/bin/python -u HRbotWikiComment/toolforge_cycle.py --anchor $anchor --publish-and-move"
+    --command "HRbotWikiComment/.venv/bin/python -u HRbotWikiComment/toolforge_cycle.py --anchor $anchor --first-slot $first --publish-and-move"
 toolforge jobs show hrbot-cycle
+printf "%s\n" "$first" > output/publication/first-slot
 if grep -Eq '(^|[[:space:]+|])hrbot-task4([[:space:]|]|$)' <<<"$jobs"; then
     toolforge jobs delete hrbot-task4
 fi
