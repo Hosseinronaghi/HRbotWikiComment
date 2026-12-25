@@ -45,9 +45,14 @@ class LayoutTests(TestCase):
         card = row()
         pages = [render([card]), overview(ARCHIVE,{"فنی":{1:5}},"home"),
                  overview(INDEX,{"فنی":{1:100}},"home",110)]
-        for page in pages:
+        for page, title, guide in zip(pages, ["نشان‌های دوستان","بایگانی موضوعی بحث‌ها","مشارکت در گفتگوها"],
+                                      ["از دوستانی","متن کامل پیام‌های","مشارکت‌های من"]):
             self.assertEqual(page.count(MARKER),1)
-            self.assertIn("border-top:4px solid #edca84",page)
+            self.assertIn("background:var(--background-color-neutral-subtle",page)
+            self.assertNotIn("#edca84",page)
+            self.assertEqual(page.count(guide),1)
+            self.assertLess(page.index(title),page.index(guide))
+            self.assertLess(page.index(guide),page.index("border-top:1px solid"))
         self.assertEqual(stored(pages[0])[card["fingerprint"]]["wikitext"],card["wikitext"])
 
     def test_existing_talk_navigation(self):
@@ -69,6 +74,6 @@ class LayoutTests(TestCase):
         from discussion_layouts import ARCHIVE
         for theme, guide in [(ARCHIVE, "متن کامل پیام‌های"), (INDEX, "تفاوت آن با نسخهٔ قبلی")]:
             page = overview(theme, {"فنی":{1:5,2:2}}, "home")
-            self.assertLess(page.index(theme[2]),page.index(guide))
+            self.assertLess(page.index(theme),page.index(guide))
             self.assertLess(page.index(guide),page.index("mw-collapsible"))
             self.assertIn('class="mw-collapsible-content"><div style="display:flex;',page)

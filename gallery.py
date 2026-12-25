@@ -12,7 +12,6 @@ VERSION = "<!-- HRBot awards v1 -->"
 ITEM = re.compile(r"<!-- HRBot award ([a-f0-9]{64}) -->\n(.*?)\n<!-- /HRBot award -->", re.S)
 MONTH = "ژانویه فوریه مارس آوریل مه ژوئن ژوئیه اوت سپتامبر اکتبر نوامبر دسامبر".split()
 INK = "#162e46"
-GOLD = "#edca84"
 LINE = "#d7dfe6"
 
 
@@ -41,9 +40,10 @@ def render(rows, owner="Hosseinronaghi"):
         f'[[#hr-year-{y}|{fa(y) if y else "بدون تاریخ"}]]' for y in years)
     chunks = [VERSION, "__NOTOC__",
               '<div id="hr-awards" dir="rtl">',
-              masthead("نشان‌های دوستان", [(len(rows),"نشان"), (len(authors),"اهداکنندهٔ شناسایی‌شده"),
-                                          (sum(bool(y) for y in years),"سال دریافت نشان")]),
-              '<div style="text-align:center">از دوستانی که با این نشان‌ها و پیام‌ها دلگرمم کرده‌اند، سپاسگزارم.</div>',
+              masthead("نشان‌های دوستان",
+                       "از دوستانی که با این نشان‌ها و پیام‌ها دلگرمم کرده‌اند، سپاسگزارم.",
+                       [(len(rows),"نشان"), (len(authors),"اهداکنندهٔ شناسایی‌شده"),
+                        (sum(bool(y) for y in years),"سال دریافت نشان")]),
               '<div style="text-align:center;padding:16px 4px">'+links+'</div>']
     for pos, year in enumerate(years):
         group = by_year[year]
