@@ -1,0 +1,46 @@
+from unittest import TestCase
+from unittest.mock import patch, Mock
+from datetime import date
+import toolforge_cycle as tc
+from discussion_layouts import archive_page, records, overview, ARCHIVE
+
+
+class CycleTests(TestCase):
+    def test_month_boundary(self):
+        for start in (date(2026,12,31), date(2028,2,28), date(2027,2,28)):
+            day = start.toordinal()
+            self.assertEqual([tc.due(day+i,day,-1) for i in range(5)],
+                             [True,False,True,False,True])
+            self.assertFalse(tc.due(day, day, day))
+
+    def test_layout_roundtrip(self):
+        body = "== عنوان ==\n[[کاربر:مثال]]\n=== پاسخ ===\nمتن"
+        for i in range(3):
+            body = records(archive_page("home","root","فنی",1,[1,2],body,2))
+        self.assertEqual(body, "== عنوان ==\n[[کاربر:مثال]]\n=== پاسخ ===\nمتن")
+        self.assertIn("root/فنی/1",overview(ARCHIVE,{"فنی":{1:3}},"root"))
+
+    def simulate(self, publish, fail=None):
+        done = []
+        def edit(wiki, root, key, task, limit=1):
+            done.append(task)
+            if task == fail:
+                raise ValueError("interrupted")
+            return 1, 0
+        plan = dict(changes=[],skipped=[])
+        row = dict(category="test",title="test",fingerprint="k")
+        with patch.multiple(tc, read=Mock(return_value={}), snapshot=Mock(return_value={}),
+                            live_plan=Mock(return_value=plan),save_plan=Mock(return_value="test"),
+                            select=Mock(return_value=[row]),apply=edit), patch("builtins.print"):
+            if fail:
+                with self.assertRaisesRegex(ValueError, "interrupted"):
+                    tc.cycle(None, publish)
+            else:
+                tc.cycle(None, publish)
+        return done
+
+    def test_order(self):
+        self.assertEqual(self.simulate(False), [])
+        self.assertEqual(self.simulate(True), ["4","5","6","move"])
+        for i, task in enumerate("456"):
+            self.assertEqual(self.simulate(True, task),list("456"[:i+1]))

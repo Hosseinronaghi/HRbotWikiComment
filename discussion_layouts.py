@@ -1,39 +1,46 @@
-"""Independent visual layouts for the discussion archive and contribution index."""
+"""Responsive, skin-aware archive pages. Never restyle stored record text."""
 from gallery import fa
 
-ARCHIVE = ("#124e4a", "#e2bb73", "بایگانی موضوعی گفتگوها")
-INDEX = ("#233959", "#9fd8e5", "نمایهٔ مشارکت در گفتگوها")
+ARCHIVE = ("#14665e", "#98e4d1", "بایگانی موضوعی گفتگوها")
+INDEX = ("#29466c", "#b2d6fc", "نمایهٔ مشارکت در گفتگوها")
 START = "<!-- HRBot records start -->"
 END = "<!-- HRBot records end -->"
+LINE = "var(--border-color-subtle,#c8ccd1)"
+SURFACE = "var(--background-color-neutral-subtle,#f8f9fa)"
+TEXT = "var(--color-base,#202122)"
 
 
 def banner(theme, title, subtitle):
-    ink, accent, _ = theme
-    return (f'<div dir="rtl" style="background:{ink};color:white;border-radius:16px;'
-            f'border-right:6px solid {accent};padding:19px 22px;margin:0 0 12px;">'
-            f'<div style="font-weight:bold;font-size:155%">{title}</div>'
-            f'<div style="margin-top:5px;color:#f2f5fa">{subtitle}</div></div>')
+    ink, accent, label = theme
+    eyebrow = "گفتگوها" if title == label else label
+    return (f'<div dir="rtl" style="background:{ink};color:#fff;padding:1.15em 1.5em;'
+            'border-radius:14px;margin:0 0 1em;line-height:1.7">'
+            f'<div style="color:{accent};font-size:90%;font-weight:bold">{eyebrow}</div>'
+            f'<div style="font-size:155%;font-weight:bold;margin:.12em 0">{title}</div>'
+            f'<div style="font-size:94%">{subtitle}</div></div>')
 
 
 def overview(theme, groups, root, edits=None):
     total = sum(sum(counts.values()) for counts in groups.values())
     pages = sum(map(len, groups.values()))
     noun = "گفتگو" if theme == ARCHIVE else "گروه گفتگو"
-    info = f"{fa(total)} {noun}　·　{fa(len(groups))} دسته　·　{fa(pages)} صفحه"
+    stats = [f"{fa(total)} {noun}", f"{fa(len(groups))} دسته", f"{fa(pages)} صفحه"]
     if edits is not None:
-        info += f"　·　{fa(edits)} ویرایش در نمایه"
-    intro = ("برای خواندن متن هر گفتگو و پاسخ‌های آن، شمارهٔ صفحه را انتخاب کنید."
-             if theme == ARCHIVE else
-             "عنوان هر مدخل به نسخهٔ ثبت‌شده و شماره‌های ویرایش به تفاوت نسخه‌ها پیوند دارند. موارد نامطمئن مشخص شده‌اند.")
-    out = [banner(theme, theme[2], info), intro,
-           '<div dir="rtl" style="display:flex;flex-wrap:wrap;gap:12px;margin:15px 0">']
+        stats.append(f"{fa(edits)} ویرایش")
+    out = ["__NOTOC__", banner(theme, theme[2], "　·　".join(stats)),
+           '<div dir="rtl" style="display:flex;flex-wrap:wrap;gap:1em;margin:1em 0">']
     for cat, counts in sorted(groups.items(), key=lambda pair: (-sum(pair[1].values()),pair[0])):
         dest = f"{root}/{cat}"
-        out.append(f'<div style="flex:1 1 230px;border:1px solid #acbbc4;border-top:4px solid {theme[0]};'
-                   f'border-radius:12px;padding:14px;background:#f8fafb;color:#273949">'
-                   f'<div style="font-size:115%;font-weight:bold">[[{dest}/{min(counts)}|{cat}]]</div>'
-                   f'<div style="padding:6px 0">{fa(sum(counts.values()))} {noun}</div>')
-        out.append(" · ".join(f"[[{dest}/{n}|صفحهٔ {fa(n)}]]" for n in sorted(counts)))
+        count = sum(counts.values())
+        out.append(f'<div style="flex:1 1 16em;min-width:0;border:1px solid {LINE};'
+                   f'border-radius:12px;padding:1em;color:{TEXT};overflow-wrap:anywhere">'
+                   '<div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:.5em">'
+                   f'<strong style="font-size:112%">[[{dest}/{min(counts)}|{cat}]]</strong>'
+                   f'<span style="font-size:90%">{fa(count)} {noun}</span></div>')
+        if len(counts) > 1:
+            chips = "".join(f'<span style="background:{SURFACE};padding:.2em .65em;border-radius:6px">'
+                            f'[[{dest}/{n}|صفحهٔ {fa(n)}]]</span>' for n in sorted(counts))
+            out.append('<div style="display:flex;flex-wrap:wrap;gap:.45em;margin-top:.8em">'+chips+'</div>')
         out.append("</div>")
     out.append("</div>")
     return "\n".join(out)
@@ -47,14 +54,14 @@ def navigation(home, root, cat, n, nums):
     links.append(f"صفحهٔ {fa(n)}")
     if i+1 < len(nums):
         links.append(f"[[{root}/{cat}/{nums[i+1]}|صفحهٔ بعد]]")
-    return '<div dir="rtl" style="text-align:center;margin:12px 0">'+"　·　".join(links)+"</div>"
+    return (f'<div dir="rtl" style="text-align:center;background:{SURFACE};color:{TEXT};'
+            'padding:.65em;border-radius:9px;margin:1em 0">'+"　·　".join(links)+"</div>")
 
 
 def archive_page(home, root, cat, n, nums, body, count):
     nav = navigation(home,root,cat,n,nums)
-    return "\n".join([banner(ARCHIVE,cat,f"بایگانی موضوعی　·　{fa(count)} گفتگو"),
-                      nav,START,body,END,nav])
-
+    return "\n".join([banner(ARCHIVE,cat,f"{fa(count)} گفتگو　·　صفحهٔ {fa(n)}"),
+                      nav, "__TOC__" if count > 1 else "", START,body,END,nav])
 
 def records(body):
     if START not in body and END not in body:
@@ -70,7 +77,7 @@ def records(body):
 
 def index_page(home, cat, n, nums, body):
     nav = navigation(home,home,cat,n,nums)
-    return "\n".join(["__NOTOC__",banner(INDEX,cat,"نمایهٔ مشارکت‌ها　·　تاریخ‌ها به وقت جهانی"),
-                      nav, '<div style="overflow:auto">',
-                      '{| class="wikitable" style="width:100%;text-align:right"',
-                      '! گفتگو و موضوع !! تاریخ !! تفاوت نسخه‌ها',body,'|}', '</div>',nav])
+    return "\n".join(["__NOTOC__",banner(INDEX,cat,f"صفحهٔ {fa(n)}　·　تاریخ‌ها به وقت جهانی"),
+                      nav, '<div dir="rtl" style="overflow-x:auto;border-radius:10px">',
+                      '{| class="wikitable sortable" style="width:100%;margin:0;text-align:right;line-height:1.9"',
+                      '! گفتگو و موضوع !! تاریخ !! class="unsortable" | تفاوت نسخه‌ها',body,'|}', '</div>',nav])
