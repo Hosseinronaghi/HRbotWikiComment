@@ -41,16 +41,17 @@ def check_creation(rights, task, changes):
                                   "Check HRBot BotPassword grant createeditmovepage.")
 
 
-def cycle(wiki, publish):
+def cycle(wiki, publish, tasks="456"):
+    require(tasks in ("4", "5", "6", "45", "46", "56", "456"), "Invalid task set")
     sealed = read(OUT/"complete.json")
     plans = {}
     report = dict(tasks={}, awards=0, discussions=0, items=[])
-    manual = requests_for(wiki)
-    candidates = list(select(OUT, awards=True, discussions=True, wiki=wiki, manual=manual))
+    manual = requests_for(wiki) if "5" in tasks else {}
+    candidates = list(select(OUT, awards="4" in tasks, discussions="5" in tasks, wiki=wiki, manual=manual)) if tasks != "6" else []
     selected = {r["fingerprint"] for r in candidates}
     requested = {k: v for k, v in manual.items() if k in selected}
     print("Manual requests matched:", len(requested), flush=True)
-    for task in "456":
+    for task in tasks:
         plan = live_plan(wiki, OUT, task, selected if task == "5" else [])
         check_creation(wiki.rights, task, plan["changes"])
         if task == "4":
@@ -61,19 +62,22 @@ def cycle(wiki, publish):
         print("Task", task, "changes", len(plan["changes"]), "skipped",
               len(plan["skipped"]), ROOT/key/"preview.diff", flush=True)
         plans[task] = key
-        report["tasks"][task] = dict(plan=key, skipped=len(plan["skipped"]))
+        report["tasks"][task] = dict(plan=key, planned=len(plan["changes"]), skipped=len(plan["skipped"]))
     print("Source candidates:", len(candidates), flush=True)
     for row in candidates:
         print(row["category"], row["title"], row["fingerprint"])
     require(snapshot(OUT) == sealed, "Snapshot changed")
+    report["candidates"] = len(candidates)
     if not publish:
         print("PREVIEW ONLY")
-        return
+        return report
     for task, key in plans.items():
         changed, pending = apply(wiki, ROOT, key, task, 0)
         print("Task", task, "edits", changed, "pending", pending, flush=True)
         require(pending == 0, "Incomplete publication")
         report["tasks"][task].update(edits=changed, pending=pending)
+    if tasks == "6":
+        return report
     plan = live_plan(wiki, OUT, "organize", [r["fingerprint"] for r in candidates])
     require(snapshot(OUT) == sealed, "Snapshot changed before removal")
     if plan["changes"]:
@@ -119,7 +123,8 @@ def main():
     ROOT.mkdir(parents=True, exist_ok=True)
     state = ROOT/"last-cycle-day"
     with (ROOT/"lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        # A manual run may still own the lock at the daily slot.
+        fcntl.flock(lock, fcntl.LOCK_EX if not args.once else fcntl.LOCK_EX | fcntl.LOCK_NB)
         now = datetime.now(timezone.utc)
         day = int(now.timestamp()) // 86400
         print(now.isoformat(), flush=True)
@@ -136,12 +141,20 @@ def main():
             progress = ROOT/"cycle-status.txt"
             write(progress, f"{slot} RUNNING {now.isoformat()}")
         try:
+            tasks = "456"
+            if args.publish_and_move and not args.once and (ROOT/"panel-paused.json").exists():
+                paused = read(ROOT/"panel-paused.json")
+                require(isinstance(paused, list) and all(t in list("456") for t in paused), "Invalid pause settings")
+                tasks = "".join(t for t in tasks if t not in paused)
+                if not tasks:
+                    write(progress, f"{slot} PAUSED")
+                    return
             wiki = Wiki()
             wiki.login()
             print("HRBot rights:", " ".join(f"{r}={r in wiki.rights}"
                   for r in ("edit", "createtalk", "createpage")), flush=True)
             subprocess.run([sys.executable, "-u", "run_all.py"], check=True)
-            report = cycle(wiki, args.publish_and_move)
+            report = cycle(wiki, args.publish_and_move, tasks)
             if args.once and args.publish_and_move:
                 report.update(start=now.isoformat(), end=datetime.now(timezone.utc).isoformat())
                 write(ROOT/"once-success.json", encoded(report))

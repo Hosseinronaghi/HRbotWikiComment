@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 import requests
 import mwparserfromhell
-from detection import AWARDS, evidence
+from detection import AWARDS, evidence, structured_gift
 from review import classify_rows
 from threads import metadata, signatures
 
@@ -85,6 +85,9 @@ def collect(task, include_legacy=True):
     rows = classify_rows(list(seen.values()), query)
     for row in rows:
         row["thread"] = metadata(row["wikitext"], row["source"])
+        if (row["source"] == SOURCE and row["category"] == "پیام‌های دوستانه"
+                and not row["review"] and structured_gift(row["title"], row["wikitext"])):
+            row.update(category=AWARDS, subtopic="هدیه")
         if not row["title"]:
             row["review"] = True
             row["evidence"]["reasons"].append("پیام بدون عنوان")
@@ -103,4 +106,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-

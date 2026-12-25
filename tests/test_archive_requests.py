@@ -37,7 +37,7 @@ class RequestTests(TestCase):
         del record["missing"]
         key=row()["fingerprint"]
         content=json.dumps(dict(version=1,requests=[dict(key=key,at=50)]))
-        rev=dict(user=OWNER,slots=dict(main=dict(content=content)))
+        rev=dict(user=OWNER,userid=530840,slots=dict(main=dict(content=content)))
         record["revisions"]=[rev]
         self.assertEqual(requests_for(wiki,51),{key:50})
         self.assertEqual(requests_for(wiki,50+TTL),{})

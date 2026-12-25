@@ -226,3 +226,20 @@ INTENTS = [
     ("نام‌گذاری و انتقال", "نام‌گذاری", r"تغییر (?:نام|عنوان) (?:مقاله|صفحه)|درخواست انتقال|قبل از انتقال|برای انتقال|درخواست راهنمایی رده|قواعد نام ?گذاری", opening_text),
     ("مقاله‌ها", "ترجمه", r"ترجمه (?:صفحه|مقاله|مقالات)", heading_text),
 ]
+
+
+def structured_gift(title, text):
+    """Match a dedicated signed gift, never an incidental word or a reply."""
+    noun = r"(?:فنجان (?:قهوه|چای)|باقلوا|چیزبرگری?|شیرینی|کیک|بستنی|گل|دسته گل|کوکی|شکلات|هدیه)"
+    if not re.fullmatch(r"(?:(?:این|یک) )?"+noun+r" برای شما[!！.]*", clean(title)):
+        return False
+    opener = re.split(r"\n[ \t]*(?:[:#]|===)", text, maxsplit=1)[0]
+    body = str(discussion(opener))
+    first, _ = split_message(body)
+    if not dates(body) or not re.search(r"برای شما|تقدیم|بفرمایید", clean(first)):
+        return False
+    code = mwparserfromhell.parse(first)
+    return any(re.match(r"^(?:پرونده|تصویر|file|image):", clean(link.title), re.I)
+               for link in code.filter_wikilinks()) or any(
+        re.fullmatch(r"(?:الگو:)?"+noun+r"(?: برای شما)?", clean(t.name))
+        for t in code.filter_templates())

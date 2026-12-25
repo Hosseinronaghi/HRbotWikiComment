@@ -97,14 +97,15 @@ def talk_header(original, awards, archive, index):
     links = [f'<div style="flex:1 1 9em;text-align:center;padding:.5em .7em;'
              f'background:{SURFACE};border:1px solid {LINE};border-radius:10px">'
              f'[[{page}|{label}]]</div>'
-             for page, label in ((awards,"نشان‌های دوستان"),(archive,"نمایهٔ موضوعی"),(index,INDEX))]
+             for page, label in ((awards,"نشان‌های دوستان"),(archive,ARCHIVE),(index,INDEX))]
     block = (start+'\n<div dir="rtl" style="display:flex;flex-wrap:wrap;gap:.5em;margin:.6em 0">'
              + "".join(links) + "</div>\n" + end)
     if start not in original and end not in original:
         return block+"\n"+original
-    legacy = block.replace(f"[[{index}|{INDEX}]]", f"[[{index}|گفتگوها]]")
-    if original.count(start) == original.count(end) == 1 and original.startswith(legacy):
-        return block + original[len(legacy):]
-    if not original.startswith(block) or original.count(start)!=1 or original.count(end)!=1:
-        raise ValueError("Modified talk navigation. Review manually.")
-    return original
+    if original.count(start) == original.count(end) == 1:
+        for label in (ARCHIVE, "نمایهٔ موضوعی"):
+            for name in (INDEX, "گفتگوها"):
+                prior = block.replace(f"|{ARCHIVE}]]", f"|{label}]]").replace(f"|{INDEX}]]", f"|{name}]]")
+                if original.startswith(prior):
+                    return block + original[len(prior):]
+    raise ValueError("Modified talk navigation. Review manually.")

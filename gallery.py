@@ -41,9 +41,9 @@ def render(rows, owner="Hosseinronaghi"):
     chunks = [VERSION, "__NOTOC__",
               '<div id="hr-awards" dir="rtl">',
               masthead("نشان‌های دوستان",
-                       "از دوستانی که با این نشان‌ها و پیام‌ها دلگرمم کرده‌اند، سپاسگزارم.",
-                       [(len(rows),"نشان"), (len(authors),"اهداکنندهٔ شناسایی‌شده"),
-                        (sum(bool(y) for y in years),"سال دریافت نشان")]),
+                       "از دوستانی که با این نشان‌ها، هدیه‌ها و پیام‌ها دلگرمم کرده‌اند، سپاسگزارم.",
+                       [(len(rows),"نشان و هدیه"), (len(authors),"اهداکنندهٔ شناسایی‌شده"),
+                        (sum(bool(y) for y in years),"سال دریافت")]),
               '<div style="text-align:center;padding:16px 4px">'+links+'</div>']
     for pos, year in enumerate(years):
         group = by_year[year]
@@ -51,7 +51,7 @@ def render(rows, owner="Hosseinronaghi"):
         fold = " mw-collapsed" if pos else ""
         chunks.extend([
             f'<div id="hr-year-{year}" class="mw-collapsible{fold}" style="margin:0 0 14px;border:1px solid {LINE};border-radius:14px;padding:12px;background:#f5f7fa;color:{INK}">',
-            f'<div style="border-right:4px solid #ba8736;padding-right:10px;font-size:120%;font-weight:bold">{label}　·　{fa(len(group))} نشان</div>',
+            f'<div style="border-right:4px solid #ba8736;padding-right:10px;font-size:120%;font-weight:bold">{label}　·　{fa(len(group))} نشان و هدیه</div>',
             '<div class="mw-collapsible-content">'])
         for when, row in sorted(group, key=lambda pair: pair[0] or datetime.min.replace(tzinfo=timezone.utc), reverse=True):
             day = f"{fa(when.day)} {MONTH[when.month-1]} {fa(year)}" if when else "تاریخ نامشخص"
