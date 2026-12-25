@@ -49,3 +49,18 @@ const context={URL,location:{hostname:'fa.wikipedia.org'},crypto:crypto.webcrypt
     assert.equal(callback,null);
     console.log('Button tests OK');
 })().catch(err=>{console.error(err);process.exitCode=1;});
+
+const loaderCode = fs.readFileSync(__dirname+'/../HRBot-archive-loader.js','utf8');
+const calls = [];
+const options = {wgPageName:title.replace(' ','_'),wgAction:'edit'};
+const loaderContext = {window:{},mw:{config:{get:key=>options[key]},loader:{load:url=>calls.push(url)}}};
+const loadButton = () => vm.runInNewContext(loaderCode,loaderContext);
+loadButton();
+options.wgAction = 'view';
+options.wgPageName += '/1';
+loadButton();
+assert.equal(calls.length,0);
+options.wgPageName = title.replace(' ','_');
+loadButton();
+loadButton();
+assert.deepEqual(calls,['/w/index.php?title=User:Hosseinronaghi/HRBot-archive.js&action=raw&ctype=text/javascript']);

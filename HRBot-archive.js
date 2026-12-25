@@ -1,4 +1,4 @@
-/* Attach to the end of Hosseinronaghi/common.js on Persian Wikipedia. */
+/* User:Hosseinronaghi/HRBot-archive.js — load via HRBot-archive-loader.js in common.js. */
 ;(function () {
     'use strict';
     const owner = 'Hosseinronaghi';

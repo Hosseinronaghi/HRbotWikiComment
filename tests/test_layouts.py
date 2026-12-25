@@ -48,7 +48,11 @@ class LayoutTests(TestCase):
         for page, title, guide in zip(pages, ["نشان‌های دوستان","بایگانی موضوعی بحث‌ها","مشارکت در گفتگوها"],
                                       ["از دوستانی","متن کامل پیام‌های","مشارکت‌های من"]):
             self.assertEqual(page.count(MARKER),1)
-            self.assertIn("background:var(--background-color-neutral-subtle",page)
+            self.assertIn("background:#E3EDF7;color:#243B53",page)
+            self.assertIn("border:1px solid #C2D3E5",page)
+            self.assertIn("color:#455A70;line-height:1.9",page)
+            self.assertIn("border-top:1px solid #C8D8E8",page)
+            self.assertLess(page.index("border-top:1px solid"),page.index("color:#315C89"))
             self.assertNotIn("#edca84",page)
             self.assertEqual(page.count(guide),1)
             self.assertLess(page.index(title),page.index(guide))
