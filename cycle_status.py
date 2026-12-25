@@ -5,7 +5,7 @@ import json
 import time
 
 ROOT = Path(__file__).resolve().parent/"output"/"publication"
-INTERVAL = 48 * 3600
+INTERVAL = 24 * 3600
 
 
 def next_slot(first, now):
@@ -26,7 +26,7 @@ def status(root=ROOT, now=None):
     first = int((root/"first-slot").read_text())
     nxt = next_slot(first, now)
     print("Next scheduled slot:", show_time(nxt))
-    print("Interval: 48h between planned slots")
+    print("Interval: 24h between planned slots")
     state = root/"cycle-status.txt"
     if not state.exists() or int(state.read_text().split()[0]) < first:
         print("No run recorded for this schedule")

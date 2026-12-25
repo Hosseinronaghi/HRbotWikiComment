@@ -15,19 +15,20 @@ from publication import read, require
 from release import apply, save_plan, write
 from task4_runner import bodies
 from verified_move import select
+from archive_requests import requests_for
 from wiki_client import Wiki
 
 
 def due(day, anchor, last):
-    return day >= anchor and (day-anchor) % 2 == 0 and day > last
+    return day >= anchor and day > last
 
 
 def retry_slot(root, now, last):
     first = int((root/"first-slot").read_text())
     recorded, phase, *_ = (root/"cycle-status.txt").read_text().split()
     slot = int(recorded)
-    require(phase == "FAILED" and slot >= first and (slot-first) % 172800 == 0
-            and slot//86400 > last and slot <= now < slot+172800,
+    require(phase == "FAILED" and slot >= first and (slot-first) % 86400 == 0
+            and slot//86400 > last and slot <= now < slot+86400,
             "No current failed slot to retry")
     return slot
 
@@ -44,8 +45,13 @@ def cycle(wiki, publish):
     sealed = read(OUT/"complete.json")
     plans = {}
     report = dict(tasks={}, awards=0, discussions=0, items=[])
+    manual = requests_for(wiki)
+    candidates = list(select(OUT, awards=True, discussions=True, wiki=wiki, manual=manual))
+    selected = {r["fingerprint"] for r in candidates}
+    requested = {k: v for k, v in manual.items() if k in selected}
+    print("Manual requests matched:", len(requested), flush=True)
     for task in "456":
-        plan = live_plan(wiki, OUT, task, [])
+        plan = live_plan(wiki, OUT, task, selected if task == "5" else [])
         check_creation(wiki.rights, task, plan["changes"])
         if task == "4":
             for page in plan["changes"]:
@@ -56,7 +62,6 @@ def cycle(wiki, publish):
               len(plan["skipped"]), ROOT/key/"preview.diff", flush=True)
         plans[task] = key
         report["tasks"][task] = dict(plan=key, skipped=len(plan["skipped"]))
-    candidates = list(select(OUT, awards=True, discussions=True, wiki=wiki))
     print("Source candidates:", len(candidates), flush=True)
     for row in candidates:
         print(row["category"], row["title"], row["fingerprint"])
@@ -74,6 +79,9 @@ def cycle(wiki, publish):
     if plan["changes"]:
         key = save_plan(ROOT, plan)
         print("Source backup and diff:", ROOT/key, flush=True)
+        if requested:
+            active = requests_for(wiki)
+            require(all(active.get(k) == v for k, v in requested.items()), "Request cancelled. Replan")
         changed, pending = apply(wiki, ROOT, key, "organize")
         require(pending == 0, "Incomplete transfer")
         print("Source edits:", changed, flush=True)
@@ -122,7 +130,7 @@ def main():
                 day = slot // 86400
             else:
                 if not due(day, args.anchor, last):
-                    print("Waiting for next 48-hour cycle")
+                    print("Waiting for next 24-hour cycle")
                     return
                 slot = day*86400 + (args.first_slot or int(now.timestamp())) % 86400
             progress = ROOT/"cycle-status.txt"

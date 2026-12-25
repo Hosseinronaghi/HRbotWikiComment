@@ -28,7 +28,7 @@ if [[ ! -f "$stamp" || "$(cat "$stamp")" != "ready" ]]; then
     exit 1
 fi
 rm -f "$stamp"
-# First slot at least five minutes from now. Daily ticks, alternate UTC days.
+# First slot at least five minutes from now. Daily UTC schedule.
 first=$(( ($(date -u +%s) / 60 + 6) * 60 ))
 anchor=$((first / 86400))
 schedule="$((first / 60 % 60)) $((first / 3600 % 24)) * * *"
@@ -41,5 +41,5 @@ if grep -Eq '(^|[[:space:]+|])hrbot-task4([[:space:]|]|$)' <<<"$jobs"; then
     toolforge jobs delete hrbot-task4
 fi
 echo "First UTC slot: $(date -u -d "@$first")"
-echo "Next UTC slot: $(date -u -d "@$((first+172800))")"
+echo "Next UTC slot: $(date -u -d "@$((first+86400))")"
 toolforge jobs list

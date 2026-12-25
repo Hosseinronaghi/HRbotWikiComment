@@ -10,7 +10,7 @@ class CycleTests(TestCase):
         for start in (date(2026,12,31), date(2028,2,28), date(2027,2,28)):
             day = start.toordinal()
             self.assertEqual([tc.due(day+i,day,-1) for i in range(5)],
-                             [True,False,True,False,True])
+                             [True]*5)
             self.assertFalse(tc.due(day, day, day))
 
     def test_layout_roundtrip(self):
@@ -32,7 +32,7 @@ class CycleTests(TestCase):
         wiki = Mock()
         wiki.read.return_value = dict(text="after", rev=999)
         row = dict(category="test",title="test",fingerprint="k")
-        with patch.multiple(tc, read=Mock(return_value={}), snapshot=Mock(return_value={}),
+        with patch.multiple(tc, requests_for=Mock(return_value={}), read=Mock(return_value={}), snapshot=Mock(return_value={}),
                             verify_copies=Mock(), live_plan=Mock(side_effect=[plan,plan,plan,move]),save_plan=Mock(return_value="test"),
                             select=Mock(return_value=[row]),apply=edit), patch("builtins.print"):
             if fail:
@@ -59,8 +59,8 @@ class CycleTests(TestCase):
         for delta in (-1, 0, 1, 86400, 172799, 172800, 345601):
             nxt = next_slot(first, first+delta)
             self.assertGreater(nxt, first+delta)
-            self.assertLessEqual(nxt, first+delta+172800)
-            self.assertEqual((nxt-first)%172800, 0)
+            self.assertLessEqual(nxt, first+delta+86400)
+            self.assertEqual((nxt-first)%86400, 0)
 
     def test_required_creation_rights(self):
         new = [dict(title="Example", before=dict(rev=0))]
@@ -80,10 +80,10 @@ class CycleTests(TestCase):
             for phase in ["FAILED","COMPLETE","RUNNING"]:
                 (root/"cycle-status.txt").write_text(f"{first} {phase} RuntimeError")
                 if phase == "FAILED":
-                    self.assertEqual(tc.retry_slot(root, first+86400, -1), first)
+                    self.assertEqual(tc.retry_slot(root, first+86399, -1), first)
                 else:
                     with self.assertRaises(ValueError):
-                        tc.retry_slot(root, first+86400, -1)
-                for now, last in [(first+172800,-1), (first+1,first//86400)]:
+                        tc.retry_slot(root, first+86399, -1)
+                for now, last in [(first+86400,-1), (first+1,first//86400)]:
                     with self.assertRaises(ValueError):
                         tc.retry_slot(root, now, last)

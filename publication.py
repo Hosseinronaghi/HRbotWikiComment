@@ -174,11 +174,13 @@ def eligible(out, skipped):
         yield cat, row
 
 
-def archive(wiki, out, skipped):
+def archive(wiki, out, skipped, selected=None):
     pages, known = inventory(wiki)
     for cat, row in eligible(out, skipped):
         key = row["fingerprint"]
         if key in known:
+            continue
+        if selected is not None and row["source"] == SOURCE and key not in selected:
             continue
         bucket = pages.setdefault(cat, {})
         n = max(bucket, default=1)

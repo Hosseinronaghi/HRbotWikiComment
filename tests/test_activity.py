@@ -74,7 +74,7 @@ class Activity(TestCase):
             run("organize", keys)
         self.assertEqual(wiki.read(SOURCE)["text"],INTRO+MESSAGE+OTHER)
         run("5")
-        wiki.call = Mock(return_value=page(revision(9,timedelta(days=31),INTRO+MESSAGE+OTHER)))
+        wiki.call = Mock(return_value=page(revision(9,timedelta(days=61),INTRO+MESSAGE+OTHER)))
         with patch("activity.datetime") as dt:
             dt.now.return_value = NOW
             dt.fromisoformat = datetime.fromisoformat

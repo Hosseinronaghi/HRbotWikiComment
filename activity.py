@@ -4,6 +4,24 @@ from datetime import datetime, timedelta, timezone
 from bot import sections, SOURCE
 from storage import fingerprint
 from publication import require
+from threads import signatures
+from archive_requests import OWNER
+from detection import clean, discussion, SIGNATURE
+import html
+import re
+
+
+def waiting_days(text):
+    """Treat an unsigned follow-up or ambiguous last signature as unanswered."""
+    people = list(signatures(text))
+    if len(people) < 2 or people[-1][0] != OWNER:
+        return 60
+    plain = clean(html.unescape(str(discussion(text))))
+    stamps = list(SIGNATURE.finditer(plain))
+    if not stamps or len(stamps) != len(people):
+        return 60
+    tail = plain[stamps[-1].end():]
+    return 60 if re.search(r"\w", tail) else 30
 
 
 def instant(value):
@@ -12,11 +30,11 @@ def instant(value):
     return dt
 
 
-def inactive(wiki, rows, now=None):
-    """Require one intact copy in every revision back to the 30-day boundary."""
+def inactive(wiki, rows, now=None, days=30):
+    """Require one intact copy in every revision back to the requested boundary."""
     if not rows:
         return set()
-    cutoff = (now or datetime.now(timezone.utc)) - timedelta(days=30)
+    cutoff = (now or datetime.now(timezone.utc)) - timedelta(days=days)
     possible = {r["fingerprint"] for r in rows if not r.get("last_activity")
                 or instant(r["last_activity"]) <= cutoff}
     expected = rows[0]["revision"]

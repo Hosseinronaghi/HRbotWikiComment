@@ -94,6 +94,7 @@ def transfer(wiki, out, selected, navigation=False):
 def prepare(wiki, out, task, selected=()):
     skipped = []
     pages = (transfer(wiki, out, selected, task == "organize") if task in ("move","organize") else
+             archive(wiki, out, skipped, selected) if task == "5" and isinstance(selected, set) else
              BUILDERS[task](wiki, out, skipped))
     changes = [p for p in pages if p["before"]["text"] != p["text"]]
     return dict(version="1.0.0", task=task, skipped=skipped, changes=changes)

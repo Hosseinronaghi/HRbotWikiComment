@@ -2,7 +2,7 @@
 import argparse
 import fcntl
 import os
-from activity import inactive
+from activity import inactive, waiting_days
 
 from publication import AWARDS, SOURCE, read, require
 from publish import OUT, ROOT, live_plan, snapshot
@@ -11,8 +11,8 @@ from release import apply, movable, save_plan
 from wiki_client import Wiki
 
 
-def select(out, awards=False, discussions=False, wiki=None):
-    messages = []
+def select(out, awards=False, discussions=False, wiki=None, manual=None):
+    messages = {30: [], 60: []}
     for category, row in movable(out):
         if row["source"] != SOURCE or row["review"]:
             continue
@@ -20,16 +20,20 @@ def select(out, awards=False, discussions=False, wiki=None):
             if awards:
                 yield row
         elif discussions:
-            messages.append(row)
-    if messages:
-        eligible = inactive(wiki or Wiki(), messages)
-        yield from (row for row in messages if row["fingerprint"] in eligible)
+            if manual and row["fingerprint"] in manual:
+                yield row
+            else:
+                messages[waiting_days(row["wikitext"])].append(row)
+    for days, group in messages.items():
+        if group:
+            eligible = inactive(wiki or Wiki(), group, days=days)
+            yield from (row for row in group if row["fingerprint"] in eligible)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--awards", action="store_true")
-    parser.add_argument("--inactive", "--closed", dest="inactive", action="store_true", help="30 days unchanged")
+    parser.add_argument("--inactive", "--closed", dest="inactive", action="store_true", help="30 days answered, 60 days awaiting reply")
     parser.add_argument("--apply", action="store_true")
     args = parser.parse_args()
     os.umask(0o077)
