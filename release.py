@@ -57,8 +57,8 @@ def movable(out):
             yield AWARDS, row
 
 
-def transfer(wiki, out, selected):
-    require(selected and len(set(selected)) == len(selected), "Select unique source fingerprints")
+def transfer(wiki, out, selected, navigation=False):
+    require((selected or navigation) and len(set(selected)) == len(selected), "Select unique source fingerprints")
     _, known = inventory(wiki)
     before = wiki.read(SOURCE)
     original = before["text"]
@@ -82,14 +82,18 @@ def transfer(wiki, out, selected):
         remaining = remaining.replace(text, "", 1)
         current.remove((row["title"], text))
     require(sum(map(len, checks.values())) == len(selected), "Ineligible selection")
-    require(remaining.strip() and list(sections(remaining)) == current, "Unsafe source change")
+    require(list(sections(remaining)) == current, "Unsafe source change")
+    if navigation:
+        require(before["rev"] > 0, "Missing source")
+        remaining = layout.talk_header(remaining, AWARD_PAGE, ARCHIVE_HOME, ROOT)
+    require(remaining.strip(), "Empty source")
     verify_copies(wiki, checks)
     return [dict(title=SOURCE, before=before, text=remaining, checks=checks)]
 
 
 def prepare(wiki, out, task, selected=()):
     skipped = []
-    pages = (transfer(wiki, out, selected) if task == "move" else
+    pages = (transfer(wiki, out, selected, task == "organize") if task in ("move","organize") else
              BUILDERS[task](wiki, out, skipped))
     changes = [p for p in pages if p["before"]["text"] != p["text"]]
     return dict(version="1.0.0", task=task, skipped=skipped, changes=changes)
@@ -110,7 +114,7 @@ def save_plan(root, plan):
 
 
 def scope(task, title):
-    if task == "move":
+    if task in ("move","organize"):
         return title == SOURCE
     if task == "4":
         return title == AWARD_PAGE
@@ -140,22 +144,28 @@ def apply(wiki, root, key, task, limit=1):
         require(title not in done and live == before, "Conflict, prepare again: "+title)
         if limit and count >= limit:
             break
-        if task == "move":
-            require(p.get("checks"), "Missing copy verification")
+        if task in ("move","organize"):
+            if not p.get("checks"):
+                require(task == "organize" and p.get("checks") == {} and
+                        after == layout.talk_header(live["text"], AWARD_PAGE, ARCHIVE_HOME, ROOT),
+                        "Missing copy verification")
             verify_copies(wiki, p["checks"])
         else:
             require(parts(task, after)[::2] == parts(task, live["text"])[::2], "Outside managed region")
         write(folder/"pending.json", encoded(dict(title=title, base=before["rev"])))
         label = {"4":"ثبت نشان‌ها", "5":"بایگانی موضوعی", "6":"نمایهٔ گفتگوها",
                  "move":"انتقال گفتگوهای بایگانی‌شده به " + "، ".join("[["+t+"]]" for t in p.get("checks", {}))}
-        if task == "move" and hasattr(wiki, "edit_verified"):
+        label["organize"] = ("سامان‌دهی صفحهٔ بحث و انتقال بخش‌های تأییدشده به "
+                            f"[[{AWARD_PAGE}]] و [[{ARCHIVE_HOME}]]" if p.get("checks")
+                            else "افزودن پیوندهای نشان‌ها، نمایهٔ موضوعی و گفتگوها")
+        if task in ("move","organize") and hasattr(wiki, "edit_verified"):
             rev = wiki.edit_verified(title, before, after, "ربات: "+label[task],
                                      lambda: verify_copies(wiki, p["checks"]))
         else:
             rev = wiki.edit(title, before, after, "ربات: "+label[task])
         check = wiki.read(title)
         require(check["rev"] == rev and check["text"] == after, "Check saved revision: "+title)
-        if task == "move":
+        if task in ("move","organize"):
             verify_copies(wiki, p["checks"])
         done[title] = rev
         write(journal, encoded(done))

@@ -32,15 +32,15 @@ def overview(theme, groups, root, edits=None):
     for cat, counts in sorted(groups.items(), key=lambda pair: (-sum(pair[1].values()),pair[0])):
         dest = f"{root}/{cat}"
         count = sum(counts.values())
-        out.append(f'<div style="flex:1 1 16em;min-width:0;border:1px solid {LINE};'
+        out.append(f'<div class="mw-collapsible mw-collapsed" style="flex:1 1 16em;min-width:0;border:1px solid {LINE};'
                    f'border-radius:12px;padding:1em;color:{TEXT};overflow-wrap:anywhere">'
                    '<div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:.5em">'
                    f'<strong style="font-size:112%">[[{dest}/{min(counts)}|{cat}]]</strong>'
                    f'<span style="font-size:90%">{fa(count)} {noun}</span></div>')
-        if len(counts) > 1:
+        if counts:
             chips = "".join(f'<span style="background:{SURFACE};padding:.2em .65em;border-radius:6px">'
-                            f'[[{dest}/{n}|صفحهٔ {fa(n)}]]</span>' for n in sorted(counts))
-            out.append('<div style="display:flex;flex-wrap:wrap;gap:.45em;margin-top:.8em">'+chips+'</div>')
+                            f'[[{dest}/{n}|{fa(n)}]]</span>' for n in sorted(counts))
+            out.append('<div class="mw-collapsible-content" style="display:flex;flex-wrap:wrap;gap:.45em;margin-top:.8em">'+chips+'</div>')
         out.append("</div>")
     out.append("</div>")
     return "\n".join(out)
@@ -51,7 +51,8 @@ def navigation(home, root, cat, n, nums):
     links = [f"[[{home}|همهٔ دسته‌ها]]"]
     if i:
         links.append(f"[[{root}/{cat}/{nums[i-1]}|صفحهٔ قبل]]")
-    links.append(f"صفحهٔ {fa(n)}")
+    links.extend(f"<strong>{fa(k)}</strong>" if k == n else f"[[{root}/{cat}/{k}|{fa(k)}]]"
+                 for k in nums)
     if i+1 < len(nums):
         links.append(f"[[{root}/{cat}/{nums[i+1]}|صفحهٔ بعد]]")
     return (f'<div dir="rtl" style="text-align:center;background:{SURFACE};color:{TEXT};'
@@ -60,8 +61,10 @@ def navigation(home, root, cat, n, nums):
 
 def archive_page(home, root, cat, n, nums, body, count):
     nav = navigation(home,root,cat,n,nums)
-    return "\n".join([banner(ARCHIVE,cat,f"{fa(count)} گفتگو　·　صفحهٔ {fa(n)}"),
-                      nav, "__TOC__" if count > 1 else "", START,body,END,nav])
+    return "\n".join([banner(ARCHIVE,cat,f"{fa(count)} گفتگو"),
+                      nav, '<div class="mw-collapsible"><strong>متن گفتگوها</strong>',
+                      '<div class="mw-collapsible-content">', "__TOC__" if count > 1 else "",
+                      START,body,END,"</div></div>",nav])
 
 def records(body):
     if START not in body and END not in body:
@@ -77,7 +80,23 @@ def records(body):
 
 def index_page(home, cat, n, nums, body):
     nav = navigation(home,home,cat,n,nums)
-    return "\n".join(["__NOTOC__",banner(INDEX,cat,f"صفحهٔ {fa(n)}　·　تاریخ‌ها به وقت جهانی"),
-                      nav, '<div dir="rtl" style="overflow-x:auto;border-radius:10px">',
+    return "\n".join(["__NOTOC__",banner(INDEX,cat,"تاریخ‌ها به وقت جهانی"),
+                      nav, '<div class="mw-collapsible"><strong>فهرست مشارکت‌ها</strong>',
+                      '<div class="mw-collapsible-content" dir="rtl" style="overflow-x:auto;border-radius:10px">',
                       '{| class="wikitable sortable" style="width:100%;margin:0;text-align:right;line-height:1.9"',
-                      '! گفتگو و موضوع !! تاریخ !! class="unsortable" | تفاوت نسخه‌ها',body,'|}', '</div>',nav])
+                      '! گفتگو و موضوع !! تاریخ !! class="unsortable" | تفاوت نسخه‌ها',body,'|}', '</div></div>',nav])
+
+
+def talk_header(original, awards, archive, index):
+    start, end = "<!-- HRBot links start -->", "<!-- HRBot links end -->"
+    links = [f'<div style="flex:1 1 9em;text-align:center;padding:.5em .7em;'
+             f'background:{SURFACE};border:1px solid {LINE};border-radius:10px">'
+             f'[[{page}|{label}]]</div>'
+             for page, label in ((awards,"نشان‌های دوستان"),(archive,"نمایهٔ موضوعی"),(index,"گفتگوها"))]
+    block = (start+'\n<div dir="rtl" style="display:flex;flex-wrap:wrap;gap:.5em;margin:.6em 0">'
+             + "".join(links) + "</div>\n" + end)
+    if start not in original and end not in original:
+        return block+"\n"+original
+    if not original.startswith(block) or original.count(start)!=1 or original.count(end)!=1:
+        raise ValueError("Modified talk navigation. Review manually.")
+    return original

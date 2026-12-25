@@ -56,7 +56,7 @@ def cycle(wiki, publish):
               len(plan["skipped"]), ROOT/key/"preview.diff", flush=True)
         plans[task] = key
         report["tasks"][task] = dict(plan=key, skipped=len(plan["skipped"]))
-    candidates = list(select(OUT, awards=True, discussions=True))
+    candidates = list(select(OUT, awards=True, discussions=True, wiki=wiki))
     print("Source candidates:", len(candidates), flush=True)
     for row in candidates:
         print(row["category"], row["title"], row["fingerprint"])
@@ -69,12 +69,12 @@ def cycle(wiki, publish):
         print("Task", task, "edits", changed, "pending", pending, flush=True)
         require(pending == 0, "Incomplete publication")
         report["tasks"][task].update(edits=changed, pending=pending)
-    if candidates:
-        plan = live_plan(wiki, OUT, "move", [r["fingerprint"] for r in candidates])
-        require(snapshot(OUT) == sealed, "Snapshot changed before removal")
+    plan = live_plan(wiki, OUT, "organize", [r["fingerprint"] for r in candidates])
+    require(snapshot(OUT) == sealed, "Snapshot changed before removal")
+    if plan["changes"]:
         key = save_plan(ROOT, plan)
         print("Source backup and diff:", ROOT/key, flush=True)
-        changed, pending = apply(wiki, ROOT, key, "move")
+        changed, pending = apply(wiki, ROOT, key, "organize")
         require(pending == 0, "Incomplete transfer")
         print("Source edits:", changed, flush=True)
         page, = plan["changes"]
@@ -95,13 +95,16 @@ def cycle(wiki, publish):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--first-slot", type=int)
+    parser.add_argument("--once", action="store_true", help="Extra run, no scheduler state changes")
     parser.add_argument("--retry-failed", action="store_true")
     parser.add_argument("--anchor", type=int, help="First UTC day since Unix epoch")
     parser.add_argument("--publish-and-move", action="store_true")
     args = parser.parse_args()
+    if args.once and (args.retry_failed or args.first_slot is not None or args.anchor is not None):
+        parser.error("--once cannot be combined with a schedule or retry")
     if args.retry_failed and not args.publish_and_move:
         parser.error("Retry requires --publish-and-move")
-    if args.publish_and_move and args.anchor is None and not args.retry_failed:
+    if args.publish_and_move and args.anchor is None and not args.retry_failed and not args.once:
         parser.error("Provide --anchor for live runs")
     os.umask(0o077)
     os.chdir(Path(__file__).resolve().parent)
@@ -112,7 +115,7 @@ def main():
         now = datetime.now(timezone.utc)
         day = int(now.timestamp()) // 86400
         print(now.isoformat(), flush=True)
-        if args.publish_and_move:
+        if args.publish_and_move and not args.once:
             last = int(state.read_text()) if state.exists() else -1
             if args.retry_failed:
                 slot = retry_slot(ROOT, int(now.timestamp()), last)
@@ -131,14 +134,21 @@ def main():
                   for r in ("edit", "createtalk", "createpage")), flush=True)
             subprocess.run([sys.executable, "-u", "run_all.py"], check=True)
             report = cycle(wiki, args.publish_and_move)
-            if args.publish_and_move:
+            if args.once and args.publish_and_move:
+                report.update(start=now.isoformat(), end=datetime.now(timezone.utc).isoformat())
+                write(ROOT/"once-success.json", encoded(report))
+                print("Verified awards:", report["awards"], "Verified discussions:", report["discussions"])
+                if report.get("revision"):
+                    print("Source diff: https://fa.wikipedia.org/wiki/Special:Diff/"+str(report["revision"]))
+                print("ONE-OFF COMPLETE")
+            elif args.publish_and_move:
                 report.update(slot=slot, start=now.isoformat(), end=datetime.now(timezone.utc).isoformat())
                 write(ROOT/"cycle-success.json", encoded(report))
                 write(state, str(day))
                 write(progress, f"{slot} COMPLETE")
                 print("CYCLE COMPLETE", flush=True)
         except Exception as error:
-            if args.publish_and_move:
+            if args.publish_and_move and not args.once:
                 write(progress, f"{slot} FAILED {type(error).__name__}")
             raise
 

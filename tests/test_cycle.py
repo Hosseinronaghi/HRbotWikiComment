@@ -49,7 +49,7 @@ class CycleTests(TestCase):
 
     def test_order(self):
         self.assertEqual(self.simulate(False), [])
-        self.assertEqual(self.simulate(True), ["4","5","6","move"])
+        self.assertEqual(self.simulate(True), ["4","5","6","organize"])
         for i, task in enumerate("456"):
             self.assertEqual(self.simulate(True, task),list("456"[:i+1]))
 

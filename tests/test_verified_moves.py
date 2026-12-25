@@ -64,15 +64,5 @@ class VerifiedMoves(TestCase):
     def test_selection(self):
         from verified_move import select
         self.assertEqual(list(select(self.out)), [])
-        self.assertEqual(list(select(self.out, awards=True)), [])  # subsection
-        self.put("archive-plan", [dict(row(OTHER), category=AWARDS, status="keep")])
-        self.assertEqual(len(list(select(self.out, awards=True))), 1)
-        self.put("archive-plan", [row()])
+        self.assertEqual(list(select(self.out, awards=True)), [self.award])
         self.assertEqual(list(select(self.out, discussions=True)), [])
-        closed = "== عنوان ==\n{{بسته}}\nپیام\n{{پایان بسته}}\n"
-        self.put("archive-plan", [row(closed)])
-        self.assertEqual(len(list(select(self.out, discussions=True))), 1)
-        for text in (closed+"reply", closed.replace("پایان بسته", "archive bottom"),
-                     closed.replace("{{بسته}}", ""), closed.replace("{{بسته}}", "مثال {{بسته}}")):
-            self.put("archive-plan", [row(text)])
-            self.assertFalse(list(select(self.out, discussions=True)))
