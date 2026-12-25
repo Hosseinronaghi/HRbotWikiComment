@@ -61,10 +61,15 @@ class Wiki:
         return dict(rev=r["revid"], text=r["slots"]["main"]["content"], timestamp=r["timestamp"])
 
     def edit(self, title, before, text, summary):
+        return self.edit_verified(title, before, text, summary, None)
+
+    def edit_verified(self, title, before, text, summary, verify):
         if not self.token:
             raise RuntimeError("Login required")
         guard = dict(nocreate=1, baserevid=before["rev"]) if before["rev"] else dict(createonly=1)
         time.sleep(5)
+        if verify:
+            verify()
         result = self.call("edit", title=title, text=text, summary=summary, token=self.token,
                            bot=1, watchlist="nochange", **guard)["edit"]
         if result["result"] != "Success":

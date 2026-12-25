@@ -72,16 +72,18 @@ def change(wiki, task, title, body, before=None):
 
 
 def awards(wiki, out, skipped):
-    blocks = []
+    before = wiki.read(AWARD_PAGE)
+    old = parts(4, before["text"])[1]
+    blocks = gallery.stored(old)
     for row in sources(read(out/"awards.json")):
         require(row["category"] == AWARDS, "Invalid award")
         body = row["wikitext"]
         if row["review"] or unsafe(body) or KEEP.search(body):
             skipped.append(row["fingerprint"])
             continue
-        blocks.append(row)
+        blocks.setdefault(row["fingerprint"], row)
     require(blocks, "No eligible awards")
-    return [change(wiki, 4, AWARD_PAGE, gallery.render(blocks))]
+    return [change(wiki, 4, AWARD_PAGE, gallery.render(list(blocks.values())), before)]
 
 
 
@@ -226,4 +228,3 @@ def inventory(wiki):
             known[key] = title
         pages.setdefault(cat, {})[int(n)] = [before, body, len(items)]
     return pages, known
-

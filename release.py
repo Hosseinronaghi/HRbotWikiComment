@@ -1,4 +1,5 @@
 """HRBot publication and recovery, separate from read-only collection."""
+import gallery
 import difflib
 import json
 import os
@@ -7,6 +8,7 @@ import tempfile
 from pathlib import Path
 
 from bot import sections
+from publication import AWARDS, KEEP, unsafe, sources, layout
 from publication import (ARCHIVE_HOME, AWARD_PAGE, BOARDS, ENTRY, PROHIBIT, ROOT,
                          SOURCE, TOPICS, archive, awards, digest, eligible, index,
                          inventory, numbered, parts, read, require)
@@ -36,10 +38,23 @@ def encoded(obj):
 def verify_copies(wiki, checks):
     for title, keys in checks.items():
         page = wiki.read(title)
-        _, body, _ = parts(5, page["text"])
-        copies = ENTRY.findall(body)
+        if title == AWARD_PAGE:
+            cards = gallery.stored(parts(4, page["text"])[1])
+            copies = [(k, v["wikitext"].strip()) for k, v in cards.items()]
+        else:
+            require(numbered(title, SOURCE, TOPICS), "Invalid archive destination")
+            body = layout.records(parts(5, page["text"])[1])
+            copies = ENTRY.findall(body)
         for key, text in keys.items():
             require(copies.count((key, text)) == 1, "Missing verified copy "+key)
+
+
+def movable(out):
+    yield from eligible(out, [])
+    for row in sources(read(out/"archive-plan.json")):
+        if (row["category"] == AWARDS and row["title"] and not row["review"]
+                and not KEEP.search(row["wikitext"]) and not unsafe(row["wikitext"])):
+            yield AWARDS, row
 
 
 def transfer(wiki, out, selected):
@@ -50,13 +65,16 @@ def transfer(wiki, out, selected):
     require(not PROHIBIT.search(original), "Bot exclusion")
     current = list(sections(original))
     checks, remaining = {}, original
-    for cat, row in eligible(out, []):
+    for cat, row in movable(out):
         key = row["fingerprint"]
         if key not in selected:
             continue
         text = row["wikitext"]
-        dest = known.get(key, "")
-        require(dest.startswith(SOURCE+"/"+cat+"/"), "Copy to expected topic first")
+        if cat == AWARDS:
+            dest = AWARD_PAGE
+        else:
+            dest = known.get(key, "")
+            require(dest.startswith(SOURCE+"/"+cat+"/"), "Copy to expected topic first")
         require(row["source"] == SOURCE and row["revision"] == before["rev"], "Stale or legacy source")
         require(current.count((row["title"], text)) == original.count(text) == 1, "Ambiguous source")
         require(text.startswith("==") and text in remaining, "Missing complete section")
@@ -130,9 +148,15 @@ def apply(wiki, root, key, task, limit=1):
         write(folder/"pending.json", encoded(dict(title=title, base=before["rev"])))
         label = {"4":"ثبت نشان‌ها", "5":"بایگانی موضوعی", "6":"نمایهٔ گفتگوها",
                  "move":"انتقال گفتگوهای بایگانی‌شده به " + "، ".join("[["+t+"]]" for t in p.get("checks", {}))}
-        rev = wiki.edit(title, before, after, "ربات: "+label[task])
+        if task == "move" and hasattr(wiki, "edit_verified"):
+            rev = wiki.edit_verified(title, before, after, "ربات: "+label[task],
+                                     lambda: verify_copies(wiki, p["checks"]))
+        else:
+            rev = wiki.edit(title, before, after, "ربات: "+label[task])
         check = wiki.read(title)
         require(check["rev"] == rev and check["text"] == after, "Check saved revision: "+title)
+        if task == "move":
+            verify_copies(wiki, p["checks"])
         done[title] = rev
         write(journal, encoded(done))
         count += 1

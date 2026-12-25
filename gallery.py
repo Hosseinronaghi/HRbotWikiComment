@@ -86,3 +86,19 @@ def render(rows, owner="Hosseinronaghi"):
         f'[[کاربر:{owner}|صفحهٔ کاربری]]　·　[[بحث کاربر:{owner}|صفحهٔ بحث]]　·　[[Special:Contributions/{owner}|مشارکت‌ها]]　·　[[#hr-awards|بالای صفحه]]',
         '</div></div>'])
     return "\n".join(chunks)
+
+
+def stored(body):
+    """Recover original texts and their own permanent links, even after a move."""
+    if not body.startswith(VERSION):
+        return {}
+    originals(body)
+    rows = {}
+    for item in ITEM.finditer(body):
+        key, text = item.groups()
+        link = re.match(r'\n<div [^>]+>\[\[Special:PermanentLink/([1-9][0-9]*)\|',
+                        body[item.end():])
+        if not link or key in rows:
+            raise ValueError("Missing award provenance or duplicate award")
+        rows[key] = dict(wikitext=text, revision=int(link[1]), fingerprint=key)
+    return rows
