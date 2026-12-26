@@ -52,12 +52,16 @@ with sync_playwright() as pw:
   assert json.loads(d.value.path().read_text())['jobs'][0]['edits']==[dict(start=0,old='غلط',value='درست',code=1)]
   click('بررسی آنلاین بدون ویرایش مقاله')
   assert p.evaluate('window.queue.mode')=='preview'
-  p.evaluate("window.report={id:queue.id,phase:'done',rev:rev,results:[{state:'checked'}]}")
-  click('ارسال به HRBot')
-  assert p.evaluate('window.queue.mode')=='apply'
+  assert p.get_by_text('ارسال به HRBot',exact=True).count()==0
   for label,action in [('توقف ربات','pause'),('ادامهٔ ربات','resume'),('لغو فرمان','cancel')]:
    click(label)
    assert p.evaluate('window.queue.action')==action
+   assert p.evaluate('window.queue.mode')=='preview'
+  before=p.evaluate("window.queue.mode='apply';window.queue.action='pause';window.rev")
+  for label in ['ادامهٔ ربات','توقف ربات','لغو فرمان']:
+   click(label)
+   p.get_by_text('این نسخه فقط فرمان پیش‌نمایش وظیفهٔ ۸ را می‌پذیرد.',exact=False).first.wait_for(state='visible')
+   assert p.evaluate('window.rev')==before
   assert p.evaluate('window.writes')==0
   click('نمایش تفاوت با نسخهٔ مبنا')
   p.locator('.fwn-confirm input').last.check()

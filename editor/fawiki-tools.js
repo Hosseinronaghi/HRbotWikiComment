@@ -1,4 +1,4 @@
-/* FaWiki Native Tools 0.5.0 | Original integration code: MIT
+/* FaWiki Native Tools 0.5.0 | Personal edits enabled, HRBot task 8 preview only | Original integration code: MIT
  * Official Persian tools are loaded from fa.wikipedia.org and retain their own licences.
  * No automatic saves, OAuth secrets, telemetry or third-party proxy.
  */
@@ -922,12 +922,13 @@
                 safeDiff(html); announce('تفاوت آماده است: ' + p.title + ' | نسخهٔ مبنا ' + p.revid);
             });
             const confirmLabel = E('label', 'تفاوت‌ها را بررسی کردم و همین تغییر را تأیید می‌کنم.', 'fwn-confirm'); confirmation = E('input'); confirmation.type = 'checkbox'; confirmLabel.prepend(confirmation); main.append(confirmLabel);
+            main.append(E('p','ذخیره با حساب شخصی «'+user+'» و فقط برای همین صفحه انجام می‌شود. وظیفهٔ ۸ ربات فقط پیش‌نمایش است.'));
             const saveButton = button(main, 'ذخیرهٔ همین صفحه در ویکی‌پدیا', () => saveCurrent(false));
             button(main, 'ذخیره و بعدی', () => saveCurrent(true));
             button(main, 'رد و بعدی', skipCurrent);
             const bot = E('details'); bot.append(E('summary','صف آنلاین HRBot')); main.append(bot);
             bot.hidden=user!=='Hosseinronaghi';
-            const count = E('p','فقط خطاهای تایپی و املایی انتخاب‌شده در مقاله‌ها. پس از افزودن، بررسی آنلاین یا اجرای ربات را انتخاب کن. صف و تاریخچهٔ آن عمومی‌اند.'); bot.append(count);
+            const count = E('p','فقط خطاهای تایپی و املایی انتخاب‌شده در مقاله‌ها. وظیفهٔ ۸ فقط پیش‌نمایش است. ربات مقاله را ویرایش نمی‌کند. صف و تاریخچهٔ آن عمومی‌اند.'); bot.append(count);
             button(bot,'افزودن اصلاح بازبینی‌شده برای HRBot',async()=>{
                 const p=requirePage(), r=session.review, c=candidates.get(p);
                 if (!confirmation.checked || !r || r.page!==p || r.revid!==p.revid || r.summary!==reviewSummary() ||
@@ -939,7 +940,7 @@
                 if(botJobs.size>=50 && !botJobs.has(p.title)) fail('هر بسته حداکثر ۵۰ مقاله دارد.');
                 botJobs.set(p.title,{title:p.title,revid:p.revid,edits:c.edits});
                 invalidate(); drawStaged(); count.textContent='تعداد مقاله‌ها در بستهٔ محلی: '+botJobs.size;
-                announce('به بستهٔ محلی افزوده شد. برای اجرا «ارسال به HRBot» را بزن. ویرایشی ثبت نشد.');
+                announce('به بستهٔ محلی افزوده شد. برای پیش‌نمایش «بررسی آنلاین بدون ویرایش مقاله» را بزن. ویرایشی ثبت نشد.');
             });
             const stagedList=E('div',undefined,'fwn-joblog');bot.append(stagedList);
             function drawStaged(){
@@ -992,7 +993,7 @@
                     remote.append(line);
                 });
             }
-            async function sendOnline(action,mode){
+            async function sendOnline(action){
                 if(user!=='Hosseinronaghi')fail('فقط حساب ربات‌ران مجاز است.');
                 await access.require();
                 const {req,q,finished,ready,now}=await readRemote();
@@ -1007,24 +1008,23 @@
                         if(!p||p.uncertain||p.revid!==j.revid||botProposal(p,j.edits)!==p.proposed)fail('پیش‌نویس تغییر کرده است. دوباره بازبینی کن: '+j.title);
                     }
                     const id=Array.from(win.crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
-                    body={id,action,mode,at:now,jobs,v:'fwn-5'};
+                    body={id,action,mode:'preview',at:now,jobs,v:'fwn-5'};
                 }else{
                     if(!q||finished||q.id!==shown||req.rev!==shownRev)fail('فرمان فعال تغییر کرده است. وضعیت را تازه کن.');
                     body={...q,action};
                 }
+                if(body.mode!=='preview')fail('این نسخه فقط فرمان پیش‌نمایش وظیفهٔ ۸ را می‌پذیرد.');
                 const text=JSON.stringify(body);
                 if(new TextEncoder().encode(text).length>150000)fail('حجم فرمان بالاست. تعداد مقاله‌ها را کم کن.');
-                const intent=action==='start'?(mode==='apply'?'اجرای اصلاح‌های تأییدشده با HRBot':'فقط بررسی بدون تغییر مقاله'):({cancel:'لغو',pause:'توقف',resume:'ادامه'})[action];
+                const intent=action==='start'?'فقط بررسی بدون تغییر مقاله':({cancel:'لغو',pause:'توقف',resume:'ادامه'})[action];
                 if(!win.confirm(intent+' · '+body.jobs.length+' مقاله\nعنوان و اصلاح‌های انتخابی در تاریخچهٔ عمومی صف ثبت می‌شوند.\n'+body.jobs.map(j=>j.title).join('\n')))return;
                 const result=await api.postWithEditToken({action:'edit',title:requestTitle,text,assert:'user',assertuser:user,watchlist:'nochange',maxlag:5,formatversion:2,
                     summary:'وظیفهٔ ۸ HRBot — '+intent,...(req?{baserevid:req.rev,nocreate:true}:{createonly:true,contentmodel:'json'})});
                 if(result.edit?.result!=='Success')fail('ثبت فرمان تأیید نشد. وضعیت را تازه کن.');
-                if(action==='start'&&mode==='apply'){botJobs.clear();drawStaged();count.textContent='فرمان ارسال شد.';}
                 announce('فرمان در ویکی ثبت شد. نتیجهٔ ربات را در وضعیت صف ببین.');
                 await refreshRemote();
             }
-            button(bot,'بررسی آنلاین بدون ویرایش مقاله',()=>sendOnline('start','preview'));
-            button(bot,'ارسال به HRBot',()=>sendOnline('start','apply')).classList.add('fwn-primary');
+            button(bot,'بررسی آنلاین بدون ویرایش مقاله',()=>sendOnline('start'));
             button(bot,'تازه‌سازی وضعیت',refreshRemote);
             for(const [action,name] of [['pause','توقف ربات'],['resume','ادامهٔ ربات'],['cancel','لغو فرمان']])
                 button(bot,name,()=>sendOnline(action));
