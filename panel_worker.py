@@ -62,7 +62,7 @@ def optional(name, default=None):
 
 
 def summary(report):
-    result = {k:report[k] for k in ("start","end","awards","discussions","revision","candidates") if k in report}
+    result = {k:report[k] for k in ("start","end","awards","discussions","revision","candidates","matched") if k in report}
     result["tasks"] = {}
     for task, row in report["tasks"].items():
         brief = {k:row[k] for k in ("planned","edits","skipped","pending") if k in row}
@@ -75,7 +75,7 @@ def summary(report):
 
 def view():
     state = optional("panel-state.json", {})
-    data = dict(version=1, paused=optional("panel-paused.json", []),
+    data = dict(version=1, receipts=optional("archive-receipts.json", {}), paused=optional("panel-paused.json", []),
                 manual=state.get("manual"), success=state.get("success"))
     first = ROOT/"first-slot"
     if first.exists():

@@ -53,6 +53,12 @@ def cycle(wiki, publish, tasks="456"):
     print("Manual requests matched:", len(requested), flush=True)
     for task in tasks:
         plan = live_plan(wiki, OUT, task, selected if task == "5" else [])
+        if task == "5":
+            blocked = selected.intersection(plan["skipped"])
+            if blocked:
+                print("Keeping source sections with unverified copies:", len(blocked), flush=True)
+                candidates = [r for r in candidates if r["fingerprint"] not in blocked]
+                requested = {k:v for k,v in requested.items() if k not in blocked}
         check_creation(wiki.rights, task, plan["changes"])
         if task == "4":
             for page in plan["changes"]:
@@ -68,6 +74,7 @@ def cycle(wiki, publish, tasks="456"):
         print(row["category"], row["title"], row["fingerprint"])
     require(snapshot(OUT) == sealed, "Snapshot changed")
     report["candidates"] = len(candidates)
+    report["matched"] = len(requested)
     if not publish:
         print("PREVIEW ONLY")
         return report
@@ -101,6 +108,16 @@ def cycle(wiki, publish, tasks="456"):
                 report["items"].append(dict(title=titles[fingerprint], destination=dest,
                     url="https://fa.wikipedia.org/wiki/"+quote(dest.replace(" ", "_"), safe="/:")))
         require(len(report["items"]) == len(candidates), "Incomplete transfer report")
+        # Only acknowledge requests verified after the source edit, never a preview.
+        if requested:
+            receipts = ROOT/"archive-receipts.json"
+            previous = read(receipts) if receipts.exists() else {}
+            completed = {k:v for k,v in previous.items() if k in manual and manual[k] == v["at"]}
+            for copies in page["checks"].values():
+                for key in copies:
+                    if key in requested:
+                        completed[key] = dict(at=requested[key], revision=source["rev"])
+            write(receipts, encoded(completed))
     return report
 
 

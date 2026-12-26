@@ -43,6 +43,39 @@
         const info = data.query.userinfo;
         if (info.id !== 530840 || info.name !== owner) throw Error('حساب کاربری تأیید نشد.');
     }
+    // Same standalone controls in HRBot.js and HRBot-archive.js, in either load order.
+    function decorate(node, kind) {
+        if (!document.getElementById('hrbot-controls-css')) {
+            const css = document.createElement('style');
+            css.id = 'hrbot-controls-css';
+            css.textContent = `
+#mw-content-text .hrbot-control{display:inline-flex;align-items:center;justify-content:center;gap:.45em;vertical-align:middle;box-sizing:border-box;min-height:32px;padding:.28em .8em;border:1px solid #c2d3e5;border-radius:10px;background:#e3edf7;color:#254f79;white-space:nowrap;cursor:pointer;text-decoration:none;font-family:inherit;font-weight:600;font-size:.85rem;line-height:1.6;transition:background .15s,border-color .15s}
+#mw-content-text .hrbot-archive{margin:.16em .6em}
+#mw-content-text .hrbot-control:hover{background:#d4e5f6;border-color:#86a8cc;color:#183f66}
+#mw-content-text .hrbot-control:focus-visible{outline:2px solid #36c;outline-offset:3px}
+#mw-content-text .hrbot-control:disabled{opacity:.6;cursor:progress}
+#mw-content-text .hrbot-control.pending{background:#e2f2ed;border-color:#99c9ba;color:#185848}
+#mw-content-text .hrbot-control svg{width:1.14em;height:1.14em;flex:none}
+@media(pointer:coarse){#mw-content-text .hrbot-control{min-height:42px}}
+`;
+            document.head.append(css);
+        }
+        node.classList.add('hrbot-control');
+        const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+        svg.setAttribute('viewBox','0 0 24 24');
+        svg.setAttribute('aria-hidden','true');
+        const path = document.createElementNS(svg.namespaceURI,'path');
+        path.setAttribute('stroke','currentColor');
+        path.setAttribute('stroke-width','1.8');
+        path.setAttribute('stroke-linejoin','round');
+        path.setAttribute('stroke-linecap','round');
+        path.setAttribute('fill','none');
+        path.setAttribute('d',kind==='settings' ?
+            'M10 3V1.8h4V4l3 1.7 2-1 2 3.5-2 1.2v5.2l2 1.2-2 3.5-2-1-3 1.7v2.2h-4V20l-3-1.7-2 1-2-3.5 2-1.2V9.4L3 8.2l2-3.5 2 1L10 4Z M15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0Z' :
+            'M3 4h18v4H3z M5 8v12h14V8 M10 12h4');
+        svg.append(path);
+        node.prepend(svg);
+    }
     async function init() {
         const api = new mw.Api();
         const base = {action:'query',meta:'userinfo',formatversion:2,assert:'user',assertuser:owner};
@@ -54,7 +87,7 @@
             if (content) {
                 const nav = el('div');
                 nav.style.cssText = 'text-align:end;font-size:.92em;margin:0 0 .6em';
-                link(nav,'مدیریت ربات',panel);
+                decorate(link(nav,'مدیریت ربات',panel),'settings');
                 content.prepend(nav);
             }
             return;
@@ -210,6 +243,8 @@ html.skin-theme-clientpref-night #hrbot-panel{--ink:#eff5fc;--muted:#c0d0e0;--ac
                     div(line,'وظیفهٔ '+number(k)+' · '+number(t.edits??t.planned)+' '+(t.edits===undefined?'تغییر پیشنهادی':'ویرایش')+' · '+number(t.skipped)+' مورد کنارگذاشته‌شده');
                     (t.diffs||[]).forEach((id,i)=>link(line,'تفاوت '+number(i+1),'Special:Diff/'+id));
                 }
+                if (result.tasks['5'] && result.matched!==undefined)
+                    div(group,'درخواست‌های دستی منطبق برای انتقال · '+number(result.matched),'small');
                 if (result.revision) link(group,'تفاوت صفحهٔ بحث','Special:Diff/'+result.revision);
                 div(group,label.includes('پیش‌نمایش')?'نامزد انتقال · '+number(result.candidates):
                     'انتقال تأییدشده · '+number(result.awards)+' نشان و هدیه، '+number(result.discussions)+' بحث','small');
@@ -226,7 +261,16 @@ html.skin-theme-clientpref-night #hrbot-panel{--ink:#eff5fc;--muted:#c0d0e0;--ac
             const items=(q?.obj.requests||[]).filter(x=>x.at>now()-604800 && x.at<=now());
             el('summary',queue,'درخواست‌های بایگانی در ۷ روز اخیر · '+number(items.length));
             div(queue,'اعتبار هر درخواست هنگام اجرا با متن فعلی بحث تطبیق داده می‌شود. موارد انجام‌شده نیز تا انقضا در این فهرست می‌مانند.','small');
-            const lines=items.map(item=>div(queue,date(item.at)+' · '+item.key.slice(0,12),'line'));
+            const lines=items.map(item=>{
+                const line=div(queue,undefined,'row line');
+                div(line,date(item.at),'small');
+                const receipt=data.receipts?.[item.key];
+                if (receipt?.at===item.at) {
+                    link(line,'بایگانی تأیید شد · مشاهدهٔ تفاوت','Special:Diff/'+receipt.revision);
+                    return null;
+                }
+                return div(line,item.key.slice(0,12),'small');
+            });
             async function matchQueue() {
                 if (!queue.open || !items.length || queue.dataset.checked) return;
                 queue.dataset.checked='1';
@@ -243,7 +287,11 @@ html.skin-theme-clientpref-night #hrbot-panel{--ink:#eff5fc;--muted:#c0d0e0;--ac
                         names.set(key,h[1].trim());
                     }
                     items.forEach((item,i)=>{
-                        lines[i].textContent=date(item.at)+' · '+(names.get(item.key)||'متن منطبق در صفحهٔ فعلی پیدا نشد');
+                        if (!lines[i]) return;
+                        const name=names.get(item.key);
+                        const failed=job?.phase==='failed' && ['5','all'].includes(job.action) && item.at<=job.start;
+                        lines[i].textContent=name ? (failed?'اجرای آخر ناموفق بود · ':'در انتظار بایگانی · ')+name :
+                            'متن تغییر کرده یا از صفحه خارج شده است · انتقال تأیید نشده';
                     });
                 } catch (e) { delete queue.dataset.checked; }
             }

@@ -179,6 +179,8 @@ def archive(wiki, out, skipped, selected=None):
     for cat, row in eligible(out, skipped):
         key = row["fingerprint"]
         if key in known:
+            if not known[key]:
+                skipped.append(key)
             continue
         if selected is not None and row["source"] == SOURCE and key not in selected:
             continue
@@ -226,7 +228,14 @@ def inventory(wiki):
         items = ENTRY.findall(body)
         require(0 < len(items) <= 30 and len(items) == body.count("<!-- HRBot item ") == body.count("<!-- /HRBot item -->"), "Malformed archive "+title)
         for key, text in items:
-            require(key == fingerprint(text) and key not in known, "Modified or duplicate archive item "+key)
-            known[key] = title
+            actual = fingerprint(text)
+            require(key not in known and actual not in known, "Duplicate archive item "+key+" in "+title)
+            if actual != key:
+                # A later wiki edit is not evidence that the source has a complete copy.
+                # Reserve both identities to prevent a re-copy. Neither can authorize removal.
+                known[key] = known[actual] = ""
+                print("Preserving edited archive item", title, key, flush=True)
+            else:
+                known[key] = title
         pages.setdefault(cat, {})[int(n)] = [before, body, len(items)]
     return pages, known

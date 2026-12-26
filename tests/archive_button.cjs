@@ -10,7 +10,8 @@ let callback, saved, revision=9, notify;
 const edit={href:'https://fa.wikipedia.org/w/index.php?title='+encodeURIComponent(title)+'&section=1',closest:()=>({after(){}})};
 const group={querySelector:q=>q.includes('editsection')?edit:null};
 const node={textContent:'عنوان',closest:()=>group};
-const button={style:{},addEventListener:(event,fn)=>callback=fn};
+const label={};
+const button={classList:{add(){},toggle(){}},prepend(){},append(){},setAttribute(){},style:{},addEventListener:(event,fn)=>callback=fn};
 class Api {
     async get(q){
         const src=q.titles===title;
@@ -29,17 +30,19 @@ class Api {
     }
 }
 const context={URL,location:{hostname:'fa.wikipedia.org'},crypto:crypto.webcrypto,TextEncoder,
-    document:{createElement:()=>button},window:{confirm:()=>true},
+    document:{getElementById:()=>true,createElementNS:()=>button,createElement:tag=>tag==='span'?label:button},window:{confirm:()=>true},
     mw:{Api,config:{get:k=>config[k]},loader:{using:()=>Promise.resolve()},
     hook:()=>({add:fn=>fn([{querySelectorAll:()=>[node]}])}),notify:s=>notify=s}};
 (async()=>{
     await vm.runInNewContext(source,context);
     const click=()=>callback({stopPropagation(){}});
     await click();
+    assert.equal(label.textContent,'در انتظار بایگانی');
     const [item]=JSON.parse(saved).requests;
     assert.equal(item.key,crypto.createHash('sha256').update(body.trim()).digest('hex'));
     await click();
     assert.equal(JSON.parse(saved).requests.length,0);
+    assert.equal(label.textContent,'بایگانی');
     revision++;
     await click();
     assert.match(notify,/stale/);

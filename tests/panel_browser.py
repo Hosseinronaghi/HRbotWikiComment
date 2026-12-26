@@ -47,6 +47,39 @@ with sync_playwright() as pw:
             assert not page.locator("button").count()
             assert page.get_by_text("مدیریت ربات").count()==int(who=="talk")
             assert not page.evaluate("sent")
+        if who=="talk":
+            page.evaluate(r"""async ()=>{
+              const owner='Hosseinronaghi', source='بحث کاربر:'+owner;
+              const section='== بحث دوم ==\nمتن دوم';
+              const first='== گفتگوی اول ==\nسلام\n';
+              const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(section));
+              const key=Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
+              const request={version:1,requests:[{key,at:Math.floor(Date.now()/1000)-10}]};
+              mw.Api=class{
+                async get(q) {
+                  if(q.action==='parse')return {parse:{title:source,revid:42,wikitext:first+section,sections:[
+                    {level:"2",index:"1",byteoffset:0},{level:"2",index:"2",byteoffset:new TextEncoder().encode(first).length}]}};
+                  const content=q.titles===source?section:JSON.stringify(request);
+                  return {query:{pages:[{title:q.titles,revisions:[{user:owner,revid:42,slots:{main:{content}}}]}]}};
+                }
+                async postWithToken(token,q){sent.push(q);return {edit:{result:'Success'}}}
+              };
+              mw.hook=()=>({add:fn=>fn([document.getElementById('mw-content-text')])});
+              for(let i=1;i<=2;i++){
+                const row=document.createElement('div');
+                row.className='mw-heading';
+                row.innerHTML='<h2 style="display:inline">گفتگو</h2> <span class="mw-editsection"><a href="?title=بحث_کاربر:Hosseinronaghi&section='+i+'">ویرایش</a></span>';
+                document.getElementById('mw-content-text').append(row);
+              }
+            }""")
+            page.add_script_tag(path=str(HERE/'HRBot-archive.js'))
+            page.wait_for_selector('.hrbot-archive.pending',timeout=3000)
+            assert page.locator('.hrbot-control').count()==3
+            assert page.locator('.hrbot-archive').all_text_contents()==['بایگانی','در انتظار بایگانی']
+            assert page.evaluate("new Set([...document.querySelectorAll('.hrbot-control:not(.pending)')].map(e=>getComputedStyle(e).backgroundColor)).size===1")
+            page.on("dialog",lambda dialog:dialog.accept())
+            page.locator('.hrbot-archive.pending').click()
+            assert page.evaluate('JSON.parse(sent[0].text).requests.length===0')
         page.close()
     browser.close()
     print("Panel browser tests OK")
