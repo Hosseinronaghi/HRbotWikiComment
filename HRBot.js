@@ -197,10 +197,24 @@ html.skin-theme-clientpref-night #hrbot-panel{--ink:#eff5fc;--muted:#c0d0e0;--ac
             icon.style.cssText='display:grid;place-items:center;background:var(--accent);color:var(--paper);width:44px;height:44px;border-radius:14px;font:bold 18px system-ui';
             div(brand,'مدیریت HRBot','title');
             const actions=div(top,undefined,'row');
-            cmd(actions,'اجرای کامل','all',true);
+            cmd(actions,'اجرای ۴ تا ۶','all',true);
             cmd(actions,'پیش‌نمایش','preview');
             button(actions,'تازه‌سازی',()=>refresh(true));
             div(hero,'حساب ' + owner + '  ·  زمان‌ها به وقت تهران  ·  آخرین گزارش ' + date(s.time),'small');
+            const eight=div(root,undefined,'box');
+            const h=row(eight), e=data.task8;
+            div(h,'وظیفهٔ ۸ · اصلاح تایپی و املایی','title');
+            button(h,'بازکردن صف ویرایشگر',()=>{
+                const tool=window.FaWikiNativeTools;
+                if(tool?.version!=='0.5.0'){mw.notify('اسکریپت FaWikiTools نسخهٔ ۰٫۵ را در حساب شخصی نصب کن.');return;}
+                tool.open();tool.openBot();
+            });
+            const editorPhases={done:'پایان یافت',running:'در حال اجرا',paused:'متوقف',cancelled:'لغو شد',failed:'خطا',expired:'منقضی',uncertain:'بررسی تاریخچه لازم است',awaiting:'در انتظار مجوز یا سهمیه',queued:'در صف'};
+            div(eight,data.editorVersion!=='0.5.0'?'در انتظار راه‌اندازی پردازشگر':!e?'هنوز فرمانی ثبت نشده است':
+                (e.mode==='preview'?'بررسی':'اجرا')+' · '+(editorPhases[e.phase]||e.phase)+' · '+e.results.filter(r=>['checked','saved'].includes(r.state)).length+' از '+e.results.length);
+            for(const r of e?.results||[])if(Number.isSafeInteger(r.diff)){
+                const a=el('a',eight,'تفاوت '+r.diff+'  ');a.href=mw.util.getUrl('ویژه:تفاوت/'+r.diff);a.target='_blank';a.rel='noopener';
+            }
             const metrics=div(hero,undefined,'grid metrics');
             function metric(label,value) {
                 const m=div(metrics);

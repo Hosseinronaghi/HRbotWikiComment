@@ -10,6 +10,7 @@ import subprocess
 import sys
 import time
 import traceback
+import task8
 
 from archive_requests import OWNER, OWNER_ID
 from publication import read, require
@@ -77,6 +78,7 @@ def view():
     state = optional("panel-state.json", {})
     data = dict(version=1, receipts=optional("archive-receipts.json", {}), paused=optional("panel-paused.json", []),
                 manual=state.get("manual"), success=state.get("success"))
+    data.update(editorVersion="0.5.0", task8=task8.public(ROOT))
     first = ROOT/"first-slot"
     if first.exists():
         data["first"] = int(first.read_text())
@@ -111,7 +113,7 @@ def publish_status():
         before = dict(rev=r["revid"], text=r["slots"]["main"]["content"])
         require(before["text"].startswith("<nowiki>{"), "Unexpected status page")
     if before["text"] != text:
-        wiki.edit(STATUS, before, text, "ربات: وضعیت وظایف ۴، ۵ و ۶")
+        wiki.edit(STATUS, before, text, "ربات: وضعیت پنل و وظایف ۴ تا ۶ و ۸")
     write(ROOT/"panel-sent.json", encoded(data))
 
 
@@ -198,6 +200,11 @@ def main():
                 tick()
             except Exception:
                 traceback.print_exc()
+            try:
+                task8.tick(ROOT, Wiki())
+            except Exception:
+                traceback.print_exc()
+            announce()
             time.sleep(60)
 
 
