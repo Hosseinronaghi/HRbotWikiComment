@@ -1,0 +1,2 @@
+__NOTOC__
+<div id="hrbot-panel" dir="rtl" style="margin:1em 0">پنل مدیریت HRBot برای صاحب حساب در دسترس است.</div>
